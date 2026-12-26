@@ -54,6 +54,8 @@ function AccountMenu({
         return;
       }
     }
+    for (const key of ["returnTo", "quote", "supportRecord", "chatDraft"])
+      sessionStorage.removeItem(key);
     location.replace("/login");
   }
   return (

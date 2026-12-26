@@ -1568,3 +1568,15 @@ footer a {
     width: 100%;
   }
 }
+
+.support-note {
+  display: block;
+  width: 100%;
+  min-height: 7rem;
+  border: 1px solid currentColor;
+  padding: .75rem;
+  resize: vertical;
+}
+.workspace :is(td, article, details) {
+  overflow-wrap: anywhere;
+}

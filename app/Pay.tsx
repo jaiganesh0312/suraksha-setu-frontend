@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { money, request } from "./api";
+import { Expired, signInAgain, money, request } from "./api";
 import Loader from "./Loader";
 
 type Proof = {
@@ -61,16 +61,19 @@ type Phase =
   | "paid"
   | "unconfirmed";
 export default function Pay({
+  installment,
   order,
   amount,
   onPaid,
   onPending,
 }: {
+  installment?: { number: number; due: string; advance: boolean };
   order: object;
   amount: number;
-  onPaid?: () => void;
+  onPaid?: (reference: string) => void;
   onPending?: () => void;
 }) {
+  const [confirmed, confirmEarly] = useState(false);
   const [phase, setPhase] = useState<Phase>("ready");
   const [error, setError] = useState("");
   const proof = useRef<(Proof & { receipt: string }) | null>(null);
@@ -96,14 +99,15 @@ export default function Pay({
         if (!active.current) return;
         if (result.paid) {
           setPhase("paid");
-          onPaid?.();
+          onPaid?.(proof.current!.receipt);
           return;
         }
       }
       setPhase("pending");
       onPending?.();
-    } catch {
+    } catch (e) {
       if (!active.current) return;
+      if (e instanceof Expired) return signInAgain();
       setPhase("unconfirmed");
       onPending?.();
     }
@@ -154,16 +158,38 @@ export default function Pay({
       });
       checkout.open();
     } catch (e) {
+      if (e instanceof Expired) return signInAgain();
       setPhase("ready");
       setError((e as Error).message);
     }
   }
   return (
     <div className="payment-action" aria-live="polite">
-      {phase === "ready" ? (
-        <button type="button" className="primary" onClick={open}>
-          Pay {money(amount)} · Razorpay test
+      {phase === "ready" && installment && (
+        <p>
+          Installment {installment.number} · Due {installment.due}
+        </p>
+      )}
+      {phase === "ready" && installment?.advance && !confirmed ? (
+        <button className="link" onClick={() => confirmEarly(true)}>
+          Pay early · {money(amount)}
         </button>
+      ) : phase === "ready" ? (
+        <>
+          {installment?.advance && (
+            <p>
+              Nothing is due now. Pay installment {installment.number} ahead of
+              schedule?{" "}
+              <button className="link" onClick={() => confirmEarly(false)}>
+                Cancel
+              </button>
+            </p>
+          )}
+          <button type="button" className="primary" onClick={open}>
+            {installment?.advance ? "Confirm early payment" : "Pay"}{" "}
+            {money(amount)} · Razorpay test
+          </button>
+        </>
       ) : phase === "opening" || phase === "verifying" ? (
         <Loader
           compact
@@ -180,7 +206,7 @@ export default function Pay({
         <>
           <p>
             {phase === "pending"
-              ? "Waiting for a signed notification from Razorpay."
+              ? "Payment received. We’re updating your account."
               : "We couldn’t verify this payment."}{" "}
             Do not pay again. Check your payment status below.
           </p>
@@ -190,7 +216,14 @@ export default function Pay({
           <Link href="/payments">Payment history</Link>
         </>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert">
+          {error}{" "}
+          <button className="link" onClick={() => location.reload()}>
+            Refresh details
+          </button>
+        </p>
+      )}
     </div>
   );
 }

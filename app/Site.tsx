@@ -18,18 +18,75 @@ import { Portal, Access, Landing } from "./Portal";
 import { Plans } from "./Account";
 import { useSession } from "./Shell";
 import { useRouter } from "next/navigation";
-import { Expired, request } from "./api";
+import { Expired, request, resumeAfterLogin } from "./api";
 
+const planNames = ["Setu Basic", "Setu Family", "Setu Senior"];
 const questions = [
   [
     Columns2,
     "Compare plans",
-    "Compare Setu Basic, Setu Family and Setu Senior room rent limits.",
+    [
+      "room rent limits",
+      "co-payment percentages",
+      "waiting periods for pre-existing conditions",
+      "maternity benefits",
+    ].map((topic) => "Compare " + planNames.join(", ") + " " + topic + "."),
   ],
-  [ShieldCheck, "Check coverage", "Does Setu Family cover maternity?"],
-  [CreditCard, "Premium payments", "Can I pay my premium in installments?"],
-  [FileHeart, "Track a claim", "What is the status of my claim?"],
+  [
+    ShieldCheck,
+    "Check coverage",
+    [
+      "Is maternity covered?",
+      "What are the exclusions?",
+      "What is the waiting period for pre-existing conditions?",
+      "What is the room rent limit?",
+    ],
+  ],
+  [
+    CreditCard,
+    "Premium payments",
+    [
+      "Can I pay my premium in installments?",
+      "When is my next installment due?",
+      "Show my payment history.",
+    ],
+  ],
+  [
+    FileHeart,
+    "Track a claim",
+    ["What is the status of my claim?", "How do I file a claim?"],
+  ],
 ] as const;
+
+function contextualQuestion(draft: string, plan: string, previous?: Turn) {
+  const question = draft.trim();
+  const explicit = planNames.filter((name) =>
+    question.toLowerCase().includes(name.toLowerCase()),
+  );
+  const prior = previous?.result?.status === "answered" ? previous.message : "";
+  const topic = prior.match(
+    /\b(maternity|room rent|ambulance|dental|pre-existing (?:conditions|diseases)|co-payment|premium installments?)\b/i,
+  )?.[0];
+  const followUp =
+    /^(how long|how much|what about|and |is (it|that)|what('s| is) (the |its )?(wait|limit)|does (it|that))/i.test(
+      question,
+    );
+  const benefit =
+    followUp &&
+    topic &&
+    !/maternity|room rent|ambulance|dental|pre-existing|co-payment|premium|claim|ticket|payment/i.test(
+      question,
+    )
+      ? topic + " — "
+      : "";
+  const scope =
+    !explicit.length &&
+    plan !== "All plans" &&
+    !/my claim|my payment|my next|ticket/i.test(question)
+      ? plan + ": "
+      : "";
+  return scope + benefit + question;
+}
 type Answer = {
   answer: string;
   status: string;
@@ -45,7 +102,7 @@ type Answer = {
   ticket?: { id: string; status: string; summary: string };
 };
 type Turn = { message: string; result?: Answer; error?: string };
-type Panel = "Plan filter";
+type Panel = "Plan filter" | (typeof questions)[number][1];
 function Reply({
   result: r,
   login,
@@ -106,9 +163,21 @@ export default function Site({ page }: { page: string }) {
   const busy =
     turns.length > 0 && !turns.at(-1)?.result && !turns.at(-1)?.error;
   useEffect(() => {
-    const query = new URLSearchParams(location.search).get("q");
-    if (query) requestAnimationFrame(() => write(query.slice(0, 980)));
-  }, []);
+    if (page !== "chat") return;
+    const params = new URLSearchParams(location.search);
+    const scope = params.get("plan");
+    const frame = requestAnimationFrame(() => {
+      const saved = sessionStorage.getItem("chatDraft");
+      if (scope && planNames.includes(scope)) {
+        select(scope);
+        input.current?.focus();
+      } else if (saved) {
+        write(saved);
+        sessionStorage.removeItem("chatDraft");
+      } else if (params.get("q")) write(params.get("q")!.slice(0, 980));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [page]);
   useEffect(() => {
     if (panel) dialog.current?.showModal();
     else dialog.current?.close();
@@ -120,6 +189,10 @@ export default function Site({ page }: { page: string }) {
     if (!message.trim() || busy) return;
     show(null);
     write("");
+    const named = planNames.filter((p) =>
+      message.toLowerCase().includes(p.toLowerCase()),
+    );
+    if (named.length) select(named.length === 1 ? named[0] : "All plans");
     const id = session.current;
     setTurns([...turns, { message }]);
     try {
@@ -128,6 +201,8 @@ export default function Site({ page }: { page: string }) {
     } catch (e) {
       if (id !== session.current) return;
       if (e instanceof Expired) {
+        sessionStorage.setItem("chatDraft", message);
+        resumeAfterLogin("/chat");
         location.replace("/login");
 
         return;
@@ -135,7 +210,11 @@ export default function Site({ page }: { page: string }) {
       setTurns([...turns, { message, error: (e as Error).message }]);
     }
   }
-  const login = () => router.push(token ? "/dashboard" : "/login");
+  function login(message: string) {
+    sessionStorage.setItem("chatDraft", message);
+    resumeAfterLogin("/chat");
+    router.push("/login");
+  }
   const active = turns.length > 0;
   return (
     <>
@@ -144,7 +223,8 @@ export default function Site({ page }: { page: string }) {
       ) : page === "plans" ? (
         <main className="catalog">
           <Plans
-            ask={(q) => router.push("/chat?q=" + encodeURIComponent(q))}
+            ask={(q) => router.push("/chat?plan=" + encodeURIComponent(q))}
+            member={profile?.member.name}
             signed={!!token}
           />
         </main>
@@ -169,6 +249,7 @@ export default function Site({ page }: { page: string }) {
                 disabled={busy}
                 onClick={() => {
                   setTurns([]);
+                  select("All plans");
                   write("");
                 }}
               >
@@ -183,7 +264,7 @@ export default function Site({ page }: { page: string }) {
                     {result ? (
                       <Reply
                         result={result}
-                        login={login}
+                        login={() => login(message)}
                         support={() => router.push("/support")}
                       />
                     ) : error ? (
@@ -205,7 +286,7 @@ export default function Site({ page }: { page: string }) {
             className="composer"
             onSubmit={(e) => {
               e.preventDefault();
-              send((plan === "All plans" ? "" : plan + ": ") + draft.trim());
+              send(contextualQuestion(draft, plan, turns.at(-1)));
             }}
           >
             <textarea
@@ -214,7 +295,7 @@ export default function Site({ page }: { page: string }) {
               placeholder="Ask a question…"
               value={draft}
               onChange={(e) => write(e.target.value)}
-              maxLength={plan === "All plans" ? 1000 : 980}
+              maxLength={940}
               onKeyDown={(e) => {
                 if (
                   e.key === "Enter" &&
@@ -247,21 +328,8 @@ export default function Site({ page }: { page: string }) {
           </form>
           {!active && (
             <div className="suggestions">
-              {questions.map(([Icon, title, q]) => (
-                <button
-                  key={title}
-                  onClick={() =>
-                    send(
-                      plan === "All plans" ||
-                        title === "Track a claim" ||
-                        title === "Compare plans"
-                        ? q
-                        : title === "Check coverage"
-                          ? q.replace("Setu Family", plan)
-                          : plan + ": " + q,
-                    )
-                  }
-                >
+              {questions.map(([Icon, title]) => (
+                <button key={title} onClick={() => show(title)}>
                   <Icon />
                   {title}
                 </button>
@@ -286,6 +354,27 @@ export default function Site({ page }: { page: string }) {
           >
             <X />
           </button>
+          {panel && panel !== "Plan filter" && (
+            <>
+              <h2>{panel}</h2>
+              {questions
+                .find(([, title]) => title === panel)?.[2]
+                .map((question) => (
+                  <button
+                    className="option"
+                    key={question}
+                    onClick={() => {
+                      write(question);
+                      show(null);
+                      if (panel === "Compare plans") select("All plans");
+                      requestAnimationFrame(() => input.current?.focus());
+                    }}
+                  >
+                    {question}
+                  </button>
+                ))}
+            </>
+          )}
           {panel === "Plan filter" && (
             <>
               <h2>Ask about</h2>

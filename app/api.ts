@@ -21,3 +21,28 @@ export async function request(path: string, token = "", body?: object) {
   return data;
 }
 export const money = (amount: number) => "₹" + amount.toLocaleString("en-IN");
+
+export function resumeAfterLogin(path = location.pathname + location.hash) {
+  sessionStorage.setItem("returnTo", path);
+}
+
+export function returnDestination() {
+  const path = sessionStorage.getItem("returnTo") || "";
+  sessionStorage.removeItem("returnTo");
+  return /^\/(plans|policies|claims|dashboard|installments|payments|support|profile|chat)(#[\w-]+)?$/.test(
+    path,
+  )
+    ? path
+    : "/dashboard";
+}
+
+export function signInAgain() {
+  resumeAfterLogin();
+  location.replace("/login");
+}
+
+export function annualPremium(base: number, age: number) {
+  return Math.round(
+    base * (age <= 35 ? 1 : age <= 50 ? 1.4 : age <= 60 ? 1.9 : 2.5),
+  );
+}

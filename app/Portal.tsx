@@ -1,5 +1,6 @@
+import { annualPremium, returnDestination, signInAgain } from "./api";
 import Pay from "./Pay";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   InputOTP,
   InputOTPGroup,
@@ -66,7 +67,7 @@ export function Landing({ signed }: { signed: boolean }) {
               Annual cover<b>{money(p.si)}</b>
             </span>
             <span>
-              Base premium<b>{money(p.base)} / year</b>
+              From<b>{money(annualPremium(p.base, p.min_age))} / year</b>
             </span>
             <span aria-hidden>→</span>
           </Link>
@@ -105,7 +106,7 @@ export function Access({ register }: { register: boolean }) {
           code,
           mode: register ? "register" : "login",
         });
-        location.replace("/dashboard");
+        location.replace(returnDestination());
       }
     } catch (e) {
       setError((e as Error).message);
@@ -294,9 +295,16 @@ export type Member = {
   tickets: Ticket[];
 };
 type Records = {
-  pending: { plan: string | null; policy: string; amount: number }[];
+  pending: {
+    reference: string;
+    paid_at?: number;
+    plan: string | null;
+    policy: string;
+    amount: number;
+  }[];
   policies: {
     id: string;
+    plan_id: string;
     plan_name: string;
     status: string;
     start_date: string;
@@ -368,7 +376,7 @@ function Table({
   rows,
 }: {
   columns: string[];
-  rows: (string | number)[][];
+  rows: React.ReactNode[][];
 }) {
   return rows.length ? (
     <div className="scroll">
@@ -425,16 +433,43 @@ export function Portal({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [topic, setTopic] = useState("claim");
+  const [record, setRecord] = useState("");
+  const [description, describe] = useState("");
+  const [submitted, setSubmitted] = useState<Ticket>();
+  useEffect(() => {
+    if (page !== "support") return;
+    const saved = sessionStorage.getItem("supportRecord");
+    if (!saved) return;
+    const frame = requestAnimationFrame(() => {
+      const context = JSON.parse(saved);
+      setTopic(context.topic);
+      setRecord(context.reference);
+      sessionStorage.removeItem("supportRecord");
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [page]);
   const [menu, toggle] = useState(false);
   const [revision, setRevision] = useState(0);
   const [receipt, setReceipt] = useState<{
+    reference: string;
     policy: string;
     number: number;
     amount: number;
   }>();
+  // Member records arrive after routing, so native fragment scrolling may run too early.
+  const workspace = useRef<HTMLElement>(null);
+  const located = useRef("");
+  useEffect(() => {
+    const id = location.hash.slice(1);
+    if (!id || located.current === id) return;
+    const element = document.getElementById(id);
+    if (!element || !workspace.current?.contains(element)) return;
+    located.current = id;
+    if (element instanceof HTMLDetailsElement) element.open = true;
+    element.scrollIntoView({ block: "center" });
+  }, [data]);
   const overview = page === "dashboard";
-  const waiting =
-    page === "installments" && data.pending?.some((item) => !!item.policy);
+  const waiting = !!data.pending?.length;
   useEffect(() => {
     if (!waiting) return;
     const timer = window.setInterval(() => setRevision((n) => n + 1), 15000);
@@ -442,7 +477,7 @@ export function Portal({
   }, [waiting]);
   useEffect(() => {
     if (profile === null) {
-      location.replace("/login");
+      signInAgain();
       return;
     }
     if (!profile) return;
@@ -457,14 +492,24 @@ export function Portal({
       if (
         id === "pending" &&
         !overview &&
-        !["profile", "payments", "policies", "installments"].includes(page)
+        ![
+          "support",
+          "profile",
+          "payments",
+          "policies",
+          "installments",
+        ].includes(page)
       )
         continue;
       if (
         id !== "pending" &&
         !overview &&
         page !== id &&
-        !(["profile", "installments"].includes(page) && id === "policies")
+        !(page === "support" && id !== "installments") &&
+        !(
+          ["profile", "payments", "claims", "installments"].includes(page) &&
+          id === "policies"
+        )
       )
         continue;
       request("me/" + path, "session")
@@ -477,7 +522,7 @@ export function Portal({
         })
         .catch((e) => {
           if (!active) return;
-          if (e instanceof Expired) location.replace("/login");
+          if (e instanceof Expired) signInAgain();
           else setErrors((old) => (old.includes(id) ? old : [...old, id]));
         });
     }
@@ -494,8 +539,62 @@ export function Portal({
     );
   const { member, tickets } = profile;
   const { policies, claims, summaries, payments } = data;
+  const label = (id: string) => {
+    const policy = policies?.find((p) => p.id === id);
+    return policy ? policy.plan_name + " · " + id.slice(-6) : id;
+  };
+  function help(topic: string, reference: string, title: string) {
+    return (
+      <Link
+        href="/support"
+        onClick={() =>
+          sessionStorage.setItem(
+            "supportRecord",
+            JSON.stringify({ topic, reference }),
+          )
+        }
+      >
+        {title}
+      </Link>
+    );
+  }
+  const records = new Map<string, string>();
+  if (topic === "claim")
+    claims?.forEach((c) =>
+      records.set(c.id, c.id + " · " + label(c.policy_id)),
+    );
+  else policies?.forEach((p) => records.set(p.id, label(p.id)));
+  if (topic === "installment") {
+    payments?.forEach((p) =>
+      records.set(
+        p.id,
+        label(p.policy_id) +
+          " · " +
+          money(p.amount) +
+          " · " +
+          date(p.paid_on) +
+          " · " +
+          p.id.slice(-6),
+      ),
+    );
+    data.pending?.forEach((p) =>
+      records.set(
+        p.reference,
+        "Processing · " + money(p.amount) + " · " + p.reference.slice(-6),
+      ),
+    );
+  }
+  const ordered = summaries
+    ?.slice()
+    .sort(
+      (a, b) =>
+        Number(!!b.due_now) - Number(!!a.due_now) ||
+        Number(!!b.outstanding) - Number(!!a.outstanding) ||
+        (a.next_due_date || "").localeCompare(b.next_due_date || ""),
+    );
+
   return (
-    <main className="wide workspace">
+    <main ref={workspace} className="wide workspace">
       <aside>
         <button
           className="menu"
@@ -531,13 +630,27 @@ export function Portal({
         {data.pending?.map((item, i) => (
           <article role="status" key={i}>
             <h3>
-              {item.plan || item.policy} · {money(item.amount)} received by
-              Razorpay
+              {item.plan || label(item.policy)} · {money(item.amount)} received
+              by Razorpay
             </h3>
             <p>
-              {item.plan ? "Policy activation" : "Installment posting"} is
-              waiting for a signed payment notification. Do not pay again.
+              {item.plan ? "Policy activation" : "Installment posting"} is in
+              progress. Do not pay again. This status refreshes automatically.
             </p>
+            <p>
+              Reference {item.reference}{" "}
+              {item.paid_at &&
+                " · " + new Date(item.paid_at * 1000).toLocaleString("en-IN")}
+            </p>
+            {page !== "support" && (
+              <p>
+                {help(
+                  "installment",
+                  item.reference,
+                  "Get help with this payment",
+                )}
+              </p>
+            )}
             <button className="link" onClick={() => setRevision((n) => n + 1)}>
               Refresh status
             </button>
@@ -569,12 +682,30 @@ export function Portal({
             {policies?.map((p) => {
               const bill = summaries?.find((s) => s.policy_id === p.id);
               return (
-                <div className="cover" key={p.id}>
+                <div className="cover" id={p.id} key={p.id}>
                   <section>
                     <small>
-                      {p.id} · {p.status}
+                      {p.status} · Policy ending {p.id.slice(-6)}
                     </small>
                     <h2>{p.plan_name}</h2>
+                    <details>
+                      <summary>Policy reference</summary>
+                      {p.id}
+                    </details>
+                    {p.status === "active" &&
+                      policies.some(
+                        (other) =>
+                          other.id !== p.id &&
+                          other.plan_name === p.plan_name &&
+                          other.status === "active" &&
+                          other.start_date <= p.end_date &&
+                          p.start_date <= other.end_date,
+                      ) && (
+                        <p>
+                          This plan overlaps another policy in your account.{" "}
+                          {help("policy", p.id, "Request a review")}
+                        </p>
+                      )}
                     <div className="facts">
                       <span>
                         Sum insured<b>{money(p.sum_insured)}</b>
@@ -662,7 +793,9 @@ export function Portal({
               ]}
               rows={claims.map((c) => [
                 c.id,
-                c.policy_id,
+                <Link key={c.id} href={"/policies#" + c.policy_id}>
+                  {label(c.policy_id)}
+                </Link>,
                 date(c.admitted_on),
                 money(c.billed),
                 c.approved == null ? "—" : money(c.approved),
@@ -676,11 +809,16 @@ export function Portal({
           <p>No installments yet.</p>
         )}
         {page === "installments" &&
-          summaries?.map((s) => {
+          ordered?.map((s, index) => {
             const policy = policies?.find((p) => p.id === s.policy_id);
             const next = s.installments.find((i) => i.balance > 0);
             return (
               <article id={s.policy_id} key={s.policy_id}>
+                {!s.outstanding &&
+                  (!index || ordered[index - 1].outstanding > 0) && (
+                    <h2>Completed schedules</h2>
+                  )}
+                {index === 0 && s.outstanding > 0 && <h2>Open schedules</h2>}
                 <h3>
                   {policy?.plan_name || "Policy"} ·{" "}
                   {s.frequency.replace("_", " ")} ·{" "}
@@ -692,7 +830,15 @@ export function Portal({
                     : "Paid in full"}
                 </h3>
                 <details>
-                  <summary>Policy ending {s.policy_id.slice(-6)}</summary>
+                  <summary>
+                    Policy ending {s.policy_id.slice(-6)}{" "}
+                    {policy &&
+                      " · " +
+                        date(policy.start_date) +
+                        " – " +
+                        date(policy.end_date)}
+                  </summary>
+                  <Link href={"/policies#" + s.policy_id}>View policy</Link>
                   <p>{s.policy_id}</p>
                 </details>
                 {s.outstanding > 0 && (
@@ -724,20 +870,33 @@ export function Portal({
                     <p role="status">
                       Payment confirmed · {money(receipt.amount)} for
                       installment {receipt.number}.{" "}
-                      <Link href="/payments">View payment history</Link>
+                      <Link href={"/payments#" + receipt.reference}>
+                        View receipt
+                      </Link>
                     </p>
                   )}
                 {next &&
-                  !data.pending?.some(
-                    (item) => item.policy === s.policy_id,
-                  ) && (
+                  data.pending &&
+                  !errors.includes("pending") &&
+                  !data.pending.some((item) => item.policy === s.policy_id) && (
                     <Pay
                       key={next.number}
-                      order={{ policy: s.policy_id }}
+                      installment={{
+                        number: next.number,
+                        due: date(next.due_date),
+                        advance: s.due_now === 0,
+                      }}
+                      order={{
+                        policy: s.policy_id,
+                        installment: next.number,
+                        balance: next.balance,
+                        advance: s.due_now === 0,
+                      }}
                       amount={next.balance}
                       onPending={() => setRevision((n) => n + 1)}
-                      onPaid={() => {
+                      onPaid={(reference) => {
                         setReceipt({
+                          reference,
                           policy: s.policy_id,
                           number: next.number,
                           amount: next.balance,
@@ -781,11 +940,17 @@ export function Portal({
               ]}
               rows={payments.map((p) => [
                 date(p.paid_on),
-                p.policy_id,
+                <Link key={p.id} href={"/installments#" + p.policy_id}>
+                  {label(p.policy_id)}
+                </Link>,
                 p.installment_no,
                 money(p.amount),
                 p.status,
-                p.id,
+                <details key={p.id} id={p.id}>
+                  <summary>Details · {p.id.slice(-6)}</summary>
+                  <p>{p.id}</p>
+                  {help("installment", p.id, "Get payment help")}
+                </details>,
               ])}
             />
           </article>
@@ -831,29 +996,72 @@ export function Portal({
           <article>
             <h3>Open a support ticket</h3>
             <p>
-              Choose a topic. If you already have an open request for it, we’ll
-              show the existing ticket.
+              Choose a related record if available. Repeating an identical open
+              request returns its reference.
             </p>
             <label>
               What do you need help with?
-              <select value={topic} onChange={(e) => setTopic(e.target.value)}>
+              <select
+                value={topic}
+                onChange={(e) => {
+                  setTopic(e.target.value);
+                  setRecord("");
+                }}
+              >
                 <option value="claim">Claim status</option>
                 <option value="policy">Policy wording</option>
                 <option value="installment">Premium payments</option>
               </select>
             </label>
+            <label>
+              Related record
+              <select
+                value={record}
+                onChange={(e) => setRecord(e.target.value)}
+              >
+                <option value="">General question</option>
+                {record && !records.has(record) && (
+                  <option value={record}>{record}</option>
+                )}
+                {Array.from(records, ([id, text]) => (
+                  <option value={id} key={id}>
+                    {text}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Describe the issue
+              <textarea
+                className="support-note"
+                maxLength={500}
+                value={description}
+                onChange={(e) => describe(e.target.value)}
+              />
+            </label>
+            <p>Leave out passwords, OTPs, card numbers and medical details.</p>
             <button
-              disabled={busy}
+              disabled={busy || !description.trim()}
               className="primary"
               onClick={async () => {
                 setBusy(true);
+                setError("");
                 try {
-                  const r = await request("chat", "session", {
-                    message: "Raise a ticket for my " + topic,
+                  const r = await request("me/tickets", "session", {
+                    topic,
+                    reference: record,
+                    description: description.trim(),
                   });
-                  if (r.ticket) location.reload();
-                  else setError(r.answer);
+                  setSubmitted(r.ticket);
+                  describe("");
                 } catch (e) {
+                  if (e instanceof Expired) {
+                    sessionStorage.setItem(
+                      "supportRecord",
+                      JSON.stringify({ topic, reference: record }),
+                    );
+                    signInAgain();
+                  }
                   setError((e as Error).message);
                 } finally {
                   setBusy(false);
@@ -863,15 +1071,14 @@ export function Portal({
               {busy ? <Loader compact label="Submitting…" /> : "Open ticket"}
             </button>
             <p role="alert">{error}</p>
+            {submitted && <p role="status">Open request · {submitted.id}</p>}
             <h3>Ticket history</h3>
             <Table
               columns={["Reference", "Opened", "Topic", "Status"]}
-              rows={tickets.map((t) => [
-                t.id,
-                date(t.created_at),
-                t.summary,
-                t.status,
-              ])}
+              rows={(submitted
+                ? [submitted, ...tickets.filter((t) => t.id !== submitted.id)]
+                : tickets
+              ).map((t) => [t.id, date(t.created_at), t.summary, t.status])}
             />
           </article>
         )}
