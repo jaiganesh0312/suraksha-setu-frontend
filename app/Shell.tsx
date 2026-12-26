@@ -19,14 +19,44 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import Loader from "./Loader";
 import type { Member } from "./Portal";
 import { request, Expired } from "./api";
 
 const themes = ["Evergreen", "Sandstone", "Forest", "Porcelain", "Graphite"];
-const Session = createContext<{ profile?: Member | null; failure: string }>({
-  failure: "",
-});
+// Retain checkout proofs only in memory for the lifetime of this signed-in shell.
+// A cached route can be evicted while a gateway callback is in flight.
+type CheckoutProof = {
+  receipt: string;
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+};
+type Proofs = Record<string, CheckoutProof | undefined>;
+export const CheckoutContext = createContext<{
+  proofs: Proofs;
+  update: (key: string, value?: CheckoutProof) => void;
+}>({ proofs: {}, update: () => {} });
+const Session = createContext<{
+  profile?: Member | null;
+  failure: string;
+  retry: () => void;
+}>({ retry: () => {}, failure: "" });
 export const useSession = () => useContext(Session);
+export function SessionStatus() {
+  const { failure, retry } = useSession();
+  return (
+    <main>
+      {failure ? (
+        <p role="alert">
+          We couldn’t check your session. <button onClick={retry}>Retry</button>
+        </p>
+      ) : (
+        <Loader label="Checking your session…" />
+      )}
+    </main>
+  );
+}
 function AccountMenu({
   member,
   theme,
@@ -118,13 +148,20 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       : ["/plans", "/chat", "/login", "/register"].includes(path)
         ? path.slice(1)
         : "dashboard";
+  const [proofs, setProofs] = useState<Proofs>({});
+  function update(key: string, value?: CheckoutProof) {
+    setProofs((prev) => ({ ...prev, [key]: value }));
+  }
   const [profile, setProfile] = useState<Member | null>();
   const identity = useRef<string | null | undefined>(undefined);
   const [failure, fail] = useState("");
   const [preview, setPreview] = useState<number | null>(null);
-  const [theme, setTheme] = useState(3);
+  const check = useRef<() => void>(() => {});
+  const retry = () => check.current();
+  const [selected, setTheme] = useState<number>();
+  const theme = selected ?? 3;
   useEffect(() => {
-    const stored = themes.indexOf(localStorage.getItem("palette") || "");
+    const stored = Number(document.documentElement.dataset.theme);
     if (stored >= 0) requestAnimationFrame(() => setTheme(stored));
   }, []);
   useEffect(() => {
@@ -140,7 +177,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       setProfile(data);
       fail("");
     }
+    let loading = false;
     function refresh() {
+      if (loading || document.hidden) return;
+      loading = true;
       request("me/profile", "session")
         .then(updateSession)
         .catch((e) => {
@@ -148,19 +188,23 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           if (e instanceof Expired) {
             updateSession(null);
           } else fail(e.message);
+        })
+        .finally(() => {
+          loading = false;
         });
     }
+    check.current = refresh;
     if (identity.current === undefined || path === "/support") refresh();
     const timer = window.setInterval(refresh, 120000);
-    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       active = false;
       clearInterval(timer);
-      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
     };
   }, [path]);
   return (
-    <div className="app" data-theme={preview ?? theme}>
+    <div className="app" data-theme={preview ?? selected}>
       <header>
         <Link href="/" className="brand">
           <svg
@@ -235,7 +279,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </div>
           {profile ? (
             <AccountMenu member={profile.member} theme={theme} />
-          ) : profile === undefined && !failure ? (
+          ) : profile === undefined && failure ? (
+            <button onClick={retry}>Retry session</button>
+          ) : profile === undefined ? (
             <span
               className="account-loading"
               aria-label="Checking session"
@@ -251,8 +297,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           )}
         </div>
       </header>
-      <Session.Provider value={{ profile, failure }}>
-        {children}
+      <Session.Provider value={{ profile, failure, retry }}>
+        <CheckoutContext.Provider value={{ proofs, update }}>
+          {children}
+        </CheckoutContext.Provider>
       </Session.Provider>
       <footer>
         <span>SurakshaSetu · Demo environment</span>

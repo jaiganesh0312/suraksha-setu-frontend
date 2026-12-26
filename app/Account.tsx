@@ -1,30 +1,19 @@
+"use client";
+import { useCatalog } from "./catalog";
+import { useMemberRecords } from "./memberRecords";
+import { useSession, SessionStatus } from "./Shell";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import {
-  annualPremium,
-  money,
-  request,
-  resumeAfterLogin,
-  Expired,
-  signInAgain,
-} from "./api";
+import { money, resumeAfterLogin } from "./api";
 import Pay from "./Pay";
 import Link from "next/link";
-import plans from "./plans.json";
 
 const frequencies = [
-  { id: "annual", label: "Annual", count: 1, rate: 11000 },
-  { id: "half_yearly", label: "Half-yearly", count: 2, rate: 5750 },
-  { id: "quarterly", label: "Quarterly", count: 4, rate: 2900 },
-  { id: "monthly", label: "Monthly", count: 12, rate: 1000 },
+  { id: "annual", label: "Annual", count: 1 },
+  { id: "half_yearly", label: "Half-yearly", count: 2 },
+  { id: "quarterly", label: "Quarterly", count: 4 },
+  { id: "monthly", label: "Monthly", count: 12 },
 ];
-type Existing = {
-  id: string;
-  plan_id: string;
-  plan_name: string;
-  status: string;
-  end_date: string;
-  start_date: string;
-};
 function dueDates(count: number) {
   const start = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Asia/Kolkata",
@@ -43,39 +32,54 @@ function dueDates(count: number) {
     });
   });
 }
-export function Plans({
-  ask,
-  signed,
-  member,
-}: {
-  signed: boolean;
-  member?: string;
-  ask: (text: string) => void;
-}) {
+export default function CatalogPage() {
+  const { profile } = useSession();
+  if (profile === undefined) return <SessionStatus />;
+  return (
+    <main className="catalog">
+      <Plans signed={!!profile} member={profile?.member.name} />
+    </main>
+  );
+}
+function Plans({ signed, member }: { signed: boolean; member?: string }) {
+  const router = useRouter();
+  const ask = (name: string) =>
+    router.push("/chat?plan=" + encodeURIComponent(name));
+  const { plans, status, retry: reloadPricing } = useCatalog();
+  const { data, errorText, retry, refreshPayments } = useMemberRecords(
+    "plans",
+    signed,
+  );
+  const today = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Kolkata",
+  }).format(new Date());
+  const owned = data.policies?.filter(
+    (p) => p.status === "active" && p.end_date >= today,
+  );
+  const pending = data.pending?.map((p) => p.plan) ?? [];
+  const checked = !!data.pending && !errorText;
+  const error = errorText && "We couldn’t verify " + errorText + ".";
   const [age, setAge] = useState("");
   const [billing, setBilling] = useState(frequencies[0]);
-  const [owned, setOwned] = useState<Existing[]>();
-  const [pending, setPending] = useState<string[]>([]);
-  const [checked, setChecked] = useState(false);
-  const [error, setError] = useState("");
-  const [review, setReview] = useState("");
+  const review = useSearchParams().get("review");
   const [paid, setPaid] = useState<{ name: string; reference: string }>();
-  const [revision, refresh] = useState(0);
   useEffect(() => {
+    if (!review) return;
     const raw = sessionStorage.getItem("quote");
-    if (!raw) return;
-    const saved = JSON.parse(raw);
-    if (Date.now() - saved.time > 1800000) return;
+    const saved = raw && JSON.parse(raw);
+    if (!saved || saved.plan !== review || Date.now() - saved.time > 1800000) {
+      history.replaceState(null, "", "/plans");
+      return;
+    }
     const frame = requestAnimationFrame(() => {
       setAge(saved.age);
       setBilling(
-        frequencies.find((f) => f.id === saved.billing) || frequencies[0],
+        frequencies.find((f) => f.id === saved.billing) ?? frequencies[0],
       );
-      setReview(saved.plan);
     });
     return () => cancelAnimationFrame(frame);
-  }, []);
-  function choose(plan: string) {
+  }, [review]);
+  function save(plan: string) {
     sessionStorage.setItem(
       "quote",
       JSON.stringify({
@@ -85,46 +89,16 @@ export function Plans({
         time: new Date().getTime(),
       }),
     );
-    setReview(plan);
+  }
+  function choose(plan: string) {
+    if (plan) {
+      save(plan);
+      history.pushState(null, "", "/plans?review=" + plan);
+    } else history.replaceState(null, "", "/plans");
+
     window.scrollTo(0, 0);
   }
-  useEffect(() => {
-    if (!signed) return;
-    let active = true;
-    request("me/policy", "session")
-      .then(({ policies }: { policies: Existing[] }) => {
-        if (!active) return;
-        const today = new Intl.DateTimeFormat("sv-SE", {
-          timeZone: "Asia/Kolkata",
-        }).format(new Date());
-        setOwned(
-          policies.filter((p) => p.status === "active" && p.end_date >= today),
-        );
-      })
-      .catch((e) => {
-        if (active && e instanceof Expired) signInAgain();
-        else if (active) setError(e.message);
-      });
-    request("me/checkout/pending", "session")
-      .then(({ pending }: { pending: { plan: string }[] }) => {
-        if (active) {
-          setPending(pending.map((p) => p.plan));
-          setChecked(true);
-        }
-      })
-      .catch((e) => {
-        if (active && e instanceof Expired) signInAgain();
-        else if (active) setError(e.message);
-      });
-    return () => {
-      active = false;
-    };
-  }, [signed, revision]);
-  useEffect(() => {
-    if (!signed || !pending.length) return;
-    const timer = setInterval(() => refresh((n) => n + 1), 15000);
-    return () => clearInterval(timer);
-  }, [signed, pending.length]);
+  if (status) return <section>{status}</section>;
   const years = Number(age);
   const valid = Number.isInteger(years) && years > 0 && years <= 120;
   const selected = plans.find(
@@ -140,15 +114,21 @@ export function Plans({
           <Link href={"/payments#" + paid.reference}>View payment receipt</Link>{" "}
           · <Link href="/installments">View schedule</Link>
         </p>
-        <button className="link" onClick={() => setPaid(undefined)}>
+        <button
+          className="link"
+          onClick={() => {
+            choose("");
+            setPaid(undefined);
+          }}
+        >
           Explore other plans
         </button>
       </section>
     );
   if (selected && signed) {
     const p = selected;
-    const premium = annualPremium(p.base, years);
-    const amount = Math.round((premium * billing.rate) / 11000);
+    const premium = p.prices[years].annual;
+    const amount = p.prices[years][billing.id];
     const dates = dueDates(billing.count);
     const end = new Date(
       new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" }).format(
@@ -222,7 +202,7 @@ export function Plans({
         </p>
         {error ? (
           <p role="alert">
-            {error} <button onClick={() => location.reload()}>Retry</button>
+            {error} <button onClick={retry}>Retry</button>
           </p>
         ) : owned?.some((x) => x.plan_id === p.id) ? (
           <Link href={"/policies#" + owned.find((x) => x.plan_id === p.id)?.id}>
@@ -234,13 +214,16 @@ export function Plans({
           <Pay
             order={{ plan: p.id, age: years, frequency: billing.id }}
             amount={amount}
-            onPending={() => refresh((n) => n + 1)}
+            onPending={refreshPayments}
+            onRefresh={() => {
+              refreshPayments();
+              reloadPricing();
+            }}
             onPaid={(reference) => {
               sessionStorage.removeItem("quote");
-              setReview("");
+
               setPaid({ name: p.name, reference });
-              setOwned(undefined);
-              refresh((n) => n + 1);
+              refreshPayments();
             }}
           />
         ) : (
@@ -267,7 +250,7 @@ export function Plans({
       ) : null}
       {error && (
         <p role="alert">
-          {error} <button onClick={() => location.reload()}>Retry</button>
+          {error} <button onClick={retry}>Retry</button>
         </p>
       )}
       <div className="quote-inputs">
@@ -307,13 +290,9 @@ export function Plans({
             .map((p) => (
               <p key={p.id}>
                 <strong>{p.name}</strong> ·{" "}
-                {money(
-                  Math.round(
-                    (annualPremium(p.base, years) * billing.rate) / 11000,
-                  ) * billing.count,
-                )}{" "}
-                per year for {money(p.si)} cover · {p.copay}% co-payment ·{" "}
-                {p.ped} months for pre-existing conditions ·{" "}
+                {money(p.prices[years][billing.id] * billing.count)} per year
+                for {money(p.si)} cover · {p.copay}% co-payment · {p.ped} months
+                for pre-existing conditions ·{" "}
                 {p.maternity
                   ? money(p.maternity) + " maternity after 24 months"
                   : "No maternity cover"}
@@ -328,8 +307,9 @@ export function Plans({
       <div className="matrix">
         {plans.map((p) => {
           const eligible = valid && years >= p.min_age && years <= p.max_age;
-          const premium = annualPremium(p.base, valid ? years : p.min_age);
-          const payment = Math.round((premium * billing.rate) / 11000);
+          const price = p.prices[eligible ? years : p.min_age];
+          const premium = price.annual;
+          const payment = price[billing.id];
           const total = payment * billing.count;
           const current = owned?.find((x) => x.plan_id === p.id);
           return (
@@ -416,8 +396,8 @@ export function Plans({
                       className={i ? "link" : "primary"}
                       href={"/" + path}
                       onClick={() => {
-                        choose(p.id);
-                        resumeAfterLogin("/plans");
+                        save(p.id);
+                        resumeAfterLogin("/plans?review=" + p.id);
                       }}
                     >
                       {i ? "Sign in" : "Register to buy"}

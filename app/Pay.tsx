@@ -1,5 +1,6 @@
 "use client";
-import { useState, useEffect, useRef } from "react";
+import { CheckoutContext } from "./Shell";
+import { useContext, useState, useEffect, useRef, useEffectEvent } from "react";
 import Link from "next/link";
 import { Expired, signInAgain, money, request } from "./api";
 import Loader from "./Loader";
@@ -46,8 +47,16 @@ async function loadCheckout() {
           ),
         );
       };
-      script.onload = () => (window.Razorpay ? resolve() : fail());
-      script.onerror = fail;
+      const timer = setTimeout(fail, 15000);
+      script.onload = () => {
+        clearTimeout(timer);
+        if (window.Razorpay) resolve();
+        else fail();
+      };
+      script.onerror = () => {
+        clearTimeout(timer);
+        fail();
+      };
       document.head.appendChild(script);
     });
   await loading;
@@ -66,68 +75,83 @@ export default function Pay({
   amount,
   onPaid,
   onPending,
+  onRefresh,
 }: {
   installment?: { number: number; due: string; advance: boolean };
   order: object;
   amount: number;
   onPaid?: (reference: string) => void;
   onPending?: () => void;
+  onRefresh: () => void;
 }) {
   const [confirmed, confirmEarly] = useState(false);
-  const [phase, setPhase] = useState<Phase>("ready");
+  const { proofs, update } = useContext(CheckoutContext);
+  const key = JSON.stringify(order);
+  const payment = proofs[key];
+  const [step, setPhase] = useState<Phase>("ready");
+  const phase = step === "ready" && payment ? "verifying" : step;
   const [error, setError] = useState("");
-  const proof = useRef<(Proof & { receipt: string }) | null>(null);
-  const active = useRef(true);
+
+  const generation = useRef(0);
+  const resolved = useEffectEvent((paid: boolean, reference: string) => {
+    if (paid) {
+      update(key);
+      onPaid?.(reference);
+    } else onPending?.();
+  });
+  // React Activity stops effects on hidden routes. Resume verification from
+  // the retained proof and invalidate any unfinished checkout preparation.
+  useEffect(
+    () => () => {
+      generation.current++;
+    },
+    [],
+  );
   useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  async function confirm() {
-    setPhase("verifying");
-    setError("");
-    try {
-      for (let i = 0; i < 5; i++) {
-        if (i) await new Promise((resolve) => setTimeout(resolve, 1800));
-        if (!active.current) return;
-        const result = await request(
-          "me/checkout/verify",
-          "session",
-          proof.current!,
-        );
-        if (!active.current) return;
-        if (result.paid) {
-          setPhase("paid");
-          onPaid?.(proof.current!.receipt);
+    if (phase !== "verifying" || !payment) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    async function verify(attempt: number) {
+      try {
+        const result = await request("me/checkout/verify", "session", payment!);
+        if (cancelled) return;
+        if (!result.paid && attempt < 4) {
+          timer = window.setTimeout(() => verify(attempt + 1), 1800);
           return;
         }
+        setPhase(result.paid ? "paid" : "pending");
+        resolved(result.paid, payment!.receipt);
+      } catch (e) {
+        if (cancelled) return;
+        if (e instanceof Expired) return signInAgain();
+        setPhase("unconfirmed");
+        resolved(false, payment!.receipt);
       }
-      setPhase("pending");
-      onPending?.();
-    } catch (e) {
-      if (!active.current) return;
-      if (e instanceof Expired) return signInAgain();
-      setPhase("unconfirmed");
-      onPending?.();
     }
-  }
+    void verify(0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [phase, payment]);
   async function open() {
+    const attempt = generation.current;
     setPhase("opening");
     setError("");
     try {
       await loadCheckout();
+      if (attempt !== generation.current) return setPhase("ready");
       const { receipt, ...options }: Order = await request(
         "me/checkout",
         "session",
         order,
       );
-      if (!active.current) return;
-      if (
-        options.amount !== amount * 100 ||
-        options.currency !== "INR" ||
-        !options.key.startsWith("rzp_test_")
-      )
+      if (attempt !== generation.current) return setPhase("ready");
+      if (!options.key.startsWith("rzp_test_"))
+        throw new Error(
+          "This demo accepts Razorpay test keys only. No payment was taken.",
+        );
+      if (options.amount !== amount * 100 || options.currency !== "INR")
         throw new Error("Payment details changed. Refresh before continuing.");
       if (!window.Razorpay) throw new Error("Checkout unavailable.");
       const checkout = new window.Razorpay({
@@ -142,22 +166,23 @@ export default function Pay({
           razorpay_order_id,
           razorpay_signature,
         }) => {
-          proof.current = {
+          update(key, {
             receipt,
             razorpay_payment_id,
             razorpay_order_id,
             razorpay_signature,
-          };
-          void confirm();
+          });
+          setPhase("verifying");
         },
         modal: {
           ondismiss: () => {
-            if (!proof.current) setPhase("ready");
+            setPhase((current) => (current === "opening" ? "ready" : current));
           },
         },
       });
       checkout.open();
     } catch (e) {
+      if (attempt !== generation.current) return setPhase("ready");
       if (e instanceof Expired) return signInAgain();
       setPhase("ready");
       setError((e as Error).message);
@@ -210,7 +235,7 @@ export default function Pay({
               : "We couldn’t verify this payment."}{" "}
             Do not pay again. Check your payment status below.
           </p>
-          <button className="link" onClick={confirm}>
+          <button className="link" onClick={() => setPhase("verifying")}>
             Check status
           </button>
           <Link href="/payments">Payment history</Link>
@@ -219,7 +244,13 @@ export default function Pay({
       {error && (
         <p role="alert">
           {error}{" "}
-          <button className="link" onClick={() => location.reload()}>
+          <button
+            className="link"
+            onClick={() => {
+              setError("");
+              onRefresh();
+            }}
+          >
             Refresh details
           </button>
         </p>

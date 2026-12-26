@@ -1,0 +1,158 @@
+import { useRef, useState, useEffect } from "react";
+import { request, Expired, signInAgain } from "./api";
+
+type Records = {
+  pending: {
+    reference: string;
+    paid_at?: number;
+    plan: string | null;
+    policy: string;
+    amount: number;
+  }[];
+  policies: {
+    id: string;
+    plan_id: string;
+    plan_name: string;
+    status: string;
+    start_date: string;
+    end_date: string;
+    sum_insured: number;
+    premium: number;
+    frequency: string;
+    wording_version: string;
+  }[];
+  claims: {
+    id: string;
+    policy_id: string;
+    billed: number;
+    approved: number | null;
+    status: string;
+    admitted_on: string;
+    note: string;
+  }[];
+  payments: {
+    id: string;
+    policy_id: string;
+    amount: number;
+    status: string;
+    paid_on: string;
+    installment_no: number;
+  }[];
+  summaries: {
+    frequency: string;
+    policy_id: string;
+    paid_installments: number;
+    total_installments: number;
+    remaining_installments: number;
+    outstanding: number;
+    due_now: number;
+    overdue: number;
+    next_due_date: string;
+    next_amount: number;
+    installments: {
+      number: number;
+      due_date: string;
+      amount: number;
+      paid: number;
+      balance: number;
+      status: string;
+      overdue: boolean;
+    }[];
+  }[];
+};
+
+const endpoints = {
+  pending: ["checkout/pending", "payment status"],
+  policies: ["policy", "policy details"],
+  installments: ["payments/summary", "installment schedule"],
+  payments: ["payments/history", "payment history"],
+  claims: ["claims", "claims"],
+} as const;
+type Resource = keyof typeof endpoints;
+const pages: Record<string, Resource[]> = {
+  dashboard: ["pending", "policies", "installments", "payments", "claims"],
+  policies: ["pending", "policies"],
+  profile: ["pending", "policies"],
+  plans: ["pending", "policies"],
+  claims: ["claims", "policies"],
+  installments: ["pending", "policies", "installments"],
+  payments: ["pending", "policies", "payments"],
+  support: ["pending", "policies", "claims", "payments"],
+};
+export function useMemberRecords(page: string, enabled: boolean) {
+  const [data, setData] = useState<Partial<Records>>({});
+  const [errors, setErrors] = useState<Resource[]>([]);
+  const load = useRef<(keys: Resource[]) => void>(() => {});
+  useEffect(() => {
+    if (!enabled) return;
+    const resources = pages[page];
+    let active = true;
+    let pending: Records["pending"] = [];
+    const versions = new Map<Resource, number>();
+    let timer: number | undefined;
+    function schedule() {
+      clearTimeout(timer);
+      if (active && pending.length && !document.hidden)
+        timer = window.setTimeout(() => fetchRecord("pending"), 15000);
+    }
+    function visible() {
+      clearTimeout(timer);
+      if (!document.hidden && pending.length) fetchRecord("pending");
+    }
+    async function fetchRecord(id: Resource): Promise<void> {
+      const version = (versions.get(id) ?? 0) + 1;
+      versions.set(id, version);
+      try {
+        const result = await request("me/" + endpoints[id][0], "session");
+        if (!active || versions.get(id) !== version) return;
+        if (id === "pending") {
+          const finished = pending.some(
+            (old) =>
+              !result.pending.some(
+                (item: Records["pending"][number]) =>
+                  item.reference === old.reference,
+              ),
+          );
+          // Keep the old payment locked until its updated schedule is available.
+          if (finished) {
+            await refresh(["policies", "installments", "payments"]);
+            if (!active || versions.get(id) !== version) return;
+          }
+          pending = result.pending;
+        }
+        setData((prev) => ({ ...prev, ...result }));
+        setErrors((prev) =>
+          prev.includes(id) ? prev.filter((key) => key !== id) : prev,
+        );
+      } catch (e) {
+        if (!active || versions.get(id) !== version) return;
+        if (e instanceof Expired) return signInAgain();
+        setErrors((prev) => (prev.includes(id) ? prev : [...prev, id]));
+      } finally {
+        if (id === "pending" && versions.get(id) === version) schedule();
+      }
+    }
+    function refresh(keys: Resource[]) {
+      return Promise.all(
+        keys.filter((key) => resources.includes(key)).map(fetchRecord),
+      );
+    }
+    load.current = refresh;
+    refresh(resources);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [page, enabled]);
+  return {
+    data,
+    errors,
+    errorText: errors.map((k) => endpoints[k][1]).join(", "),
+    retry: () => load.current(errors),
+    refreshStatus: () => load.current(["pending"]),
+    refreshPayments: () =>
+      load.current(["pending", "policies", "installments", "payments"]),
+  };
+}

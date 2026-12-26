@@ -3,11 +3,14 @@ export async function request(path: string, token = "", body?: object) {
   const response = await fetch("/api/" + path, {
     method: body ? "POST" : "GET",
     cache: "no-store",
+    signal: AbortSignal.timeout(path === "chat" ? 65000 : 32000),
     headers: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
-  }).catch(() => {
+  }).catch((e) => {
+    if (e.name === "TimeoutError")
+      throw new Error("The request took too long. Please try again.");
     throw new Error("Connection failed. Check your network and try again.");
   });
   const data = await response.json().catch(() => null);
@@ -22,13 +25,18 @@ export async function request(path: string, token = "", body?: object) {
 }
 export const money = (amount: number) => "₹" + amount.toLocaleString("en-IN");
 
-export function resumeAfterLogin(path = location.pathname + location.hash) {
+export function resumeAfterLogin(
+  path = location.pathname +
+    (location.pathname === "/plans" ? location.search : "") +
+    location.hash,
+) {
   sessionStorage.setItem("returnTo", path);
 }
 
 export function returnDestination() {
   const path = sessionStorage.getItem("returnTo") || "";
   sessionStorage.removeItem("returnTo");
+  if (/^\/plans\?review=[\w-]+$/.test(path)) return path;
   return /^\/(plans|policies|claims|dashboard|installments|payments|support|profile|chat)(#[\w-]+)?$/.test(
     path,
   )
@@ -39,10 +47,4 @@ export function returnDestination() {
 export function signInAgain() {
   resumeAfterLogin();
   location.replace("/login");
-}
-
-export function annualPremium(base: number, age: number) {
-  return Math.round(
-    base * (age <= 35 ? 1 : age <= 50 ? 1.4 : age <= 60 ? 1.9 : 2.5),
-  );
 }

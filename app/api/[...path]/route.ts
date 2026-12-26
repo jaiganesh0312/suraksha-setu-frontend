@@ -16,6 +16,7 @@ async function proxy(
         "me/checkout/verify",
       ]
     : [
+        "plans",
         "me/profile",
         "me/checkout/pending",
         "me/policy",
@@ -42,9 +43,21 @@ async function proxy(
       body: post ? await req.text() : undefined,
       cache: "no-store",
       redirect: "error",
+      signal: AbortSignal.timeout(
+        route === "auth/logout" ? 5000 : route === "chat" ? 60000 : 27000,
+      ),
     },
   ).catch(() => null);
   const data = await response?.json().catch(() => null);
+  if (route === "auth/logout") {
+    // Local sign-out must still work when upstream token revocation fails.
+    const signedOut = NextResponse.json(
+      { ok: true, revoked: response?.ok ?? false },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+    signedOut.cookies.delete("setu");
+    return signedOut;
+  }
   const access = route === "auth/email/access" && data?.access_token;
   const result = NextResponse.json(
     access
@@ -63,10 +76,7 @@ async function proxy(
       path: "/",
       maxAge: data.expires_in,
     });
-  else if (
-    route === "auth/logout" ||
-    (response?.status === 401 && route.startsWith("me/"))
-  )
+  else if (response?.status === 401 && route.startsWith("me/"))
     result.cookies.delete("setu");
   return result;
 }

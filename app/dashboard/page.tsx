@@ -1,4 +1,5 @@
-import Site from "../Site";
+import Portal from "../Portal";
+export const metadata = { title: "Overview · SurakshaSetu" };
 export default function Page() {
-  return <Site page="dashboard" />;
+  return <Portal page="dashboard" />;
 }

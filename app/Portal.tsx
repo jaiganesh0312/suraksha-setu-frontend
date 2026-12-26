@@ -1,14 +1,9 @@
-import { annualPremium, returnDestination, signInAgain } from "./api";
+"use client";
+import { useMemberRecords } from "./memberRecords";
+import { useSession, SessionStatus } from "./Shell";
+
 import Pay from "./Pay";
 import { useEffect, useRef, useState } from "react";
-import {
-  InputOTP,
-  InputOTPGroup,
-  InputOTPSlot,
-} from "@/components/ui/input-otp";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { REGEXP_ONLY_DIGITS } from "input-otp";
 import Link from "next/link";
 import {
   CalendarDays,
@@ -21,269 +16,9 @@ import {
   ChevronDown,
 } from "lucide-react";
 import Loader from "./Loader";
-import Bridge from "./Bridge";
-import { request, money, Expired } from "./api";
-import plans from "./plans.json";
 
-export function Landing({ signed }: { signed: boolean }) {
-  return (
-    <main className="wide landing">
-      <section className="hero">
-        <div>
-          <small>Health insurance for one adult</small>
-          <h1>
-            What does your
-            <br />
-            <em>plan cover?</em>
-          </h1>
-          <p>
-            Compare room rent limits, waiting periods and your share of a
-            hospital bill across three Setu plans.
-          </p>
-          <Link className="primary" href={signed ? "/dashboard" : "/plans"}>
-            {signed ? "View my dashboard" : "Compare plans"}
-          </Link>
-          <Link href="/chat">Ask about coverage</Link>
-        </div>
-        <div className="vista">
-          <Bridge />
-        </div>
-      </section>
-      <div className="heading">
-        <h2>Choose your cover</h2>
-        <Link href="/plans">Check your premium</Link>
-      </div>
-      <div className="directory">
-        {plans.map((p) => (
-          <Link key={p.id} href={"/plans#" + p.id}>
-            <h3>{p.name}</h3>
-            <span>
-              Entry age
-              <b>
-                {p.min_age}–{p.max_age}
-              </b>
-            </span>
-            <span>
-              Annual cover<b>{money(p.si)}</b>
-            </span>
-            <span>
-              From<b>{money(annualPremium(p.base, p.min_age))} / year</b>
-            </span>
-            <span aria-hidden>→</span>
-          </Link>
-        ))}
-      </div>
-      <p className="source">
-        Setu Basic, Family and Senior · Policy wordings v1.0 §§2–3
-      </p>
-    </main>
-  );
-}
-export function Access({ register }: { register: boolean }) {
-  const [sent, setSent] = useState(false),
-    [email, setEmail] = useState(""),
-    [demo, setDemo] = useState(""),
-    [notice, setNotice] = useState(""),
-    [name, setName] = useState(""),
-    [code, setCode] = useState(""),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  async function submit(resend = false) {
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      if (!sent || resend) {
-        const result = await request("auth/email/otp", "", { email });
-        setDemo(result.demo_code || "");
-        setSent(true);
-        setCode("");
-        if (resend && !result.demo_code) setNotice("A new code has been sent.");
-      } else {
-        await request("auth/email/access", "", {
-          email,
-          name,
-          code,
-          mode: register ? "register" : "login",
-        });
-        location.replace(returnDestination());
-      }
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <main className="access">
-      <section>
-        <small>SurakshaSetu</small>
-        <h2>
-          Manage your
-          <br />
-          <em>health cover.</em>
-        </h2>
-        <Bridge />
-        <p>
-          Review your benefits, see when your next payment is due and track
-          claims from your dashboard.
-        </p>
-      </section>
-      <form
-        key={sent ? "code" : "details"}
-        className={sent ? "verification" : undefined}
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-      >
-        <small>
-          Step {sent ? "2" : "1"} of 2 ·{" "}
-          {sent ? "Verification" : "Your details"}
-        </small>
-        <h2>
-          {sent
-            ? "Verify your email"
-            : register
-              ? "Create your account"
-              : "Sign in"}
-        </h2>
-        <p>
-          {sent
-            ? "Use the six-digit code for " +
-              email +
-              ". It expires in five minutes."
-            : "Use your email for a one-time code, or try user4@example.com for a demo."}
-        </p>
-        {register && !sent && (
-          <label>
-            Full name
-            <Input
-              required
-              maxLength={80}
-              pattern=".*\S.*"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-        )}
-        {sent ? (
-          <>
-            <label htmlFor="code">One-time code</label>
-            <InputOTP
-              id="code"
-              autoFocus
-              required
-              maxLength={6}
-              pattern={REGEXP_ONLY_DIGITS}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              value={code}
-              onChange={setCode}
-              containerClassName="otp-control"
-              pasteTransformer={(text) => text.replace(/[^0-9]/g, "")}
-            >
-              <InputOTPGroup>
-                {Array.from({ length: 6 }, (_, i) => (
-                  <InputOTPSlot key={i} index={i} />
-                ))}
-              </InputOTPGroup>
-            </InputOTP>
-            <div className="otp-actions">
-              {demo ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    setCode(demo);
-                    setError("");
-                  }}
-                >
-                  Use demo code {demo}
-                </Button>
-              ) : (
-                <Button
-                  variant="link"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => submit(true)}
-                >
-                  Resend code
-                </Button>
-              )}
-              <Button
-                type="button"
-                variant="link"
-                disabled={busy}
-                onClick={() => {
-                  setSent(false);
-                  setCode("");
-                  setError("");
-                  setNotice("");
-                }}
-              >
-                Change email
-              </Button>
-            </div>
-          </>
-        ) : (
-          <label>
-            Email address
-            <Input
-              type="email"
-              required
-              maxLength={254}
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-        )}
-        {notice && <p role="status">{notice}</p>}
-        {error && <p role="alert">{error}</p>}
-        <Button
-          type="submit"
-          className="primary"
-          disabled={busy || (sent && code.length !== 6)}
-        >
-          {busy ? (
-            <Loader compact label={sent ? "Verifying…" : "Requesting code…"} />
-          ) : sent ? (
-            register ? (
-              "Verify and register"
-            ) : (
-              "Verify and sign in"
-            )
-          ) : (
-            "Request code"
-          )}
-        </Button>
-        <Button
-          variant="link"
-          type="button"
-          onClick={(e) => {
-            if (e.currentTarget.form?.reportValidity()) {
-              setDemo("");
-              setSent(true);
-              setError("");
-            }
-          }}
-          disabled={busy}
-          hidden={sent || email.trim().toLowerCase().endsWith("@example.com")}
-        >
-          Already have a code?
-        </Button>
-        <p>
-          <Link href={register ? "/login" : "/register"}>
-            {register ? "Already registered? Sign in" : "New here? Register"}
-          </Link>
-        </p>
-      </form>
-    </main>
-  );
-}
+import { request, money, Expired, signInAgain } from "./api";
+
 type Ticket = {
   id: string;
   summary: string;
@@ -293,65 +28,6 @@ type Ticket = {
 export type Member = {
   member: { name: string; phone: string | null; city: string; email: string };
   tickets: Ticket[];
-};
-type Records = {
-  pending: {
-    reference: string;
-    paid_at?: number;
-    plan: string | null;
-    policy: string;
-    amount: number;
-  }[];
-  policies: {
-    id: string;
-    plan_id: string;
-    plan_name: string;
-    status: string;
-    start_date: string;
-    end_date: string;
-    sum_insured: number;
-    premium: number;
-    frequency: string;
-    wording_version: string;
-  }[];
-  claims: {
-    id: string;
-    policy_id: string;
-    billed: number;
-    approved: number | null;
-    status: string;
-    admitted_on: string;
-    note: string;
-  }[];
-  payments: {
-    id: string;
-    policy_id: string;
-    amount: number;
-    status: string;
-    paid_on: string;
-    installment_no: number;
-  }[];
-  summaries: {
-    frequency: string;
-    policy_id: string;
-    paid_installments: number;
-    total_installments: number;
-    remaining_installments: number;
-    outstanding: number;
-    due_now: number;
-    overdue: number;
-    next_due_date: string;
-    next_amount: number;
-    installments: {
-      number: number;
-      due_date: string;
-      amount: number;
-      paid: number;
-      balance: number;
-      status: string;
-      overdue: boolean;
-    }[];
-  }[];
 };
 const sections = [
   ["dashboard", "Overview", LayoutDashboard],
@@ -374,37 +50,82 @@ function date(day: string) {
 function Table({
   columns,
   rows,
+  ids,
+  limit = 10,
 }: {
   columns: string[];
-  rows: React.ReactNode[][];
+  ids?: string[];
+  limit?: number;
+  rows: (React.ReactNode[] | (() => React.ReactNode[]))[];
 }) {
+  const [index, move] = useState(0);
+  const last = Math.max(0, Math.ceil(rows.length / limit) - 1);
+  const current = Math.min(index, last);
+  const offset = current * limit;
+  const opened = useRef("");
+  useEffect(() => {
+    if (!ids) return;
+    const reference = location.hash.slice(1);
+    const target = ids.indexOf(reference);
+    if (target < 0 || opened.current === reference) return;
+    const frame = requestAnimationFrame(() => {
+      const destination = Math.floor(target / limit);
+      if (destination !== current) {
+        move(destination);
+        return;
+      }
+      const element = document.getElementById(reference);
+      if (element instanceof HTMLDetailsElement) {
+        opened.current = reference;
+        element.open = true;
+        element.scrollIntoView({ block: "center" });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [ids, limit, current]);
   return rows.length ? (
-    <div className="scroll">
-      <table>
-        <thead>
-          <tr>
-            {columns.map((c) => (
-              <th key={c}>{c}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={i}>
-              {row.map((v, j) => (
-                <td key={j} data-label={columns[j]}>
-                  {columns[j] === "Status" ? (
-                    <strong className="status">{v}</strong>
-                  ) : (
-                    v
-                  )}
-                </td>
+    <>
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              {columns.map((c) => (
+                <th key={c}>{c}</th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {rows.slice(offset, offset + limit).map((row, i) => (
+              <tr key={offset + i}>
+                {(typeof row === "function" ? row() : row).map((v, j) => (
+                  <td key={j} data-label={columns[j]}>
+                    {columns[j] === "Status" ? (
+                      <strong className="status">{v}</strong>
+                    ) : (
+                      v
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {last > 0 && (
+        <div className="pagination">
+          <button disabled={!current} onClick={() => move(current - 1)}>
+            Previous
+          </button>
+          <span aria-live="polite">
+            {offset + 1}–{Math.min(rows.length, offset + limit)} of{" "}
+            {rows.length}
+          </span>
+          <button disabled={current === last} onClick={() => move(current + 1)}>
+            Next
+          </button>
+        </div>
+      )}
+    </>
   ) : (
     <p>
       No{" "}
@@ -419,18 +140,11 @@ function Table({
     </p>
   );
 }
-export function Portal({
-  page,
-  profile,
-  failure,
-}: {
-  page: string;
-  profile?: Member | null;
-  failure: string;
-}) {
-  const [data, setData] = useState<Partial<Records>>({}),
-    [errors, setErrors] = useState<string[]>([]),
-    [error, setError] = useState(""),
+export default function Portal({ page }: { page: string }) {
+  const { profile } = useSession();
+  const { data, errors, errorText, retry, refreshStatus, refreshPayments } =
+    useMemberRecords(page, !!profile);
+  const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [topic, setTopic] = useState("claim");
   const [record, setRecord] = useState("");
@@ -449,7 +163,7 @@ export function Portal({
     return () => cancelAnimationFrame(frame);
   }, [page]);
   const [menu, toggle] = useState(false);
-  const [revision, setRevision] = useState(0);
+  useEffect(() => () => toggle(false), []);
   const [receipt, setReceipt] = useState<{
     reference: string;
     policy: string;
@@ -469,74 +183,10 @@ export function Portal({
     element.scrollIntoView({ block: "center" });
   }, [data]);
   const overview = page === "dashboard";
-  const waiting = !!data.pending?.length;
   useEffect(() => {
-    if (!waiting) return;
-    const timer = window.setInterval(() => setRevision((n) => n + 1), 15000);
-    return () => window.clearInterval(timer);
-  }, [waiting]);
-  useEffect(() => {
-    if (profile === null) {
-      signInAgain();
-      return;
-    }
-    if (!profile) return;
-    let active = true;
-    for (const [id, path] of Object.entries({
-      pending: "checkout/pending",
-      policies: "policy",
-      claims: "claims",
-      installments: "payments/summary",
-      payments: "payments/history",
-    })) {
-      if (
-        id === "pending" &&
-        !overview &&
-        ![
-          "support",
-          "profile",
-          "payments",
-          "policies",
-          "installments",
-        ].includes(page)
-      )
-        continue;
-      if (
-        id !== "pending" &&
-        !overview &&
-        page !== id &&
-        !(page === "support" && id !== "installments") &&
-        !(
-          ["profile", "payments", "claims", "installments"].includes(page) &&
-          id === "policies"
-        )
-      )
-        continue;
-      request("me/" + path, "session")
-        .then((r) => {
-          if (!active) return;
-          setData((d) => ({ ...d, ...r }));
-          setErrors((old) =>
-            old.includes(id) ? old.filter((item) => item !== id) : old,
-          );
-        })
-        .catch((e) => {
-          if (!active) return;
-          if (e instanceof Expired) signInAgain();
-          else setErrors((old) => (old.includes(id) ? old : [...old, id]));
-        });
-    }
-    return () => {
-      active = false;
-    };
-  }, [page, profile, overview, revision]);
-  if (!profile)
-    return (
-      <main>
-        {failure || <Loader label="Checking your session…" />}{" "}
-        {failure && <button onClick={() => location.reload()}>Retry</button>}
-      </main>
-    );
+    if (profile === null) signInAgain();
+  }, [profile]);
+  if (!profile) return <SessionStatus />;
   const { member, tickets } = profile;
   const { policies, claims, summaries, payments } = data;
   const label = (id: string) => {
@@ -609,6 +259,7 @@ export function Portal({
             <Link
               key={id}
               aria-current={id === page ? "page" : undefined}
+              onClick={() => toggle(false)}
               href={"/" + id}
             >
               <Icon />
@@ -651,15 +302,14 @@ export function Portal({
                 )}
               </p>
             )}
-            <button className="link" onClick={() => setRevision((n) => n + 1)}>
+            <button className="link" onClick={refreshStatus}>
               Refresh status
             </button>
           </article>
         ))}
         {errors.length > 0 && (
           <p role="alert">
-            Couldn’t load {errors.join(", ")}.{" "}
-            <button onClick={() => location.reload()}>Retry</button>
+            Couldn’t load {errorText}. <button onClick={retry}>Retry</button>
           </p>
         )}
         {(overview || page === "policies") && (
@@ -791,7 +441,8 @@ export function Portal({
                 "Status",
                 "Note",
               ]}
-              rows={claims.map((c) => [
+              limit={overview ? 5 : 10}
+              rows={claims.map((c) => () => [
                 c.id,
                 <Link key={c.id} href={"/policies#" + c.policy_id}>
                   {label(c.policy_id)}
@@ -875,7 +526,19 @@ export function Portal({
                       </Link>
                     </p>
                   )}
+                {next && errors.includes("pending") && (
+                  <p role="alert">
+                    Payment is paused until we can check for a previous payment.{" "}
+                    <button className="link" onClick={refreshStatus}>
+                      Retry status check
+                    </button>
+                  </p>
+                )}
+                {next && !data.pending && !errors.includes("pending") && (
+                  <p>Checking for previous payments…</p>
+                )}
                 {next &&
+                  !errors.includes("installments") &&
                   data.pending &&
                   !errors.includes("pending") &&
                   !data.pending.some((item) => item.policy === s.policy_id) && (
@@ -893,7 +556,8 @@ export function Portal({
                         advance: s.due_now === 0,
                       }}
                       amount={next.balance}
-                      onPending={() => setRevision((n) => n + 1)}
+                      onPending={refreshPayments}
+                      onRefresh={refreshPayments}
                       onPaid={(reference) => {
                         setReceipt({
                           reference,
@@ -901,7 +565,7 @@ export function Portal({
                           number: next.number,
                           amount: next.balance,
                         });
-                        setRevision((n) => n + 1);
+                        refreshPayments();
                       }}
                     />
                   )}
@@ -914,6 +578,7 @@ export function Portal({
                     "Balance",
                     "Status",
                   ]}
+                  limit={12}
                   rows={s.installments.map((i) => [
                     i.number,
                     date(i.due_date),
@@ -938,7 +603,9 @@ export function Portal({
                 "Status",
                 "Reference",
               ]}
-              rows={payments.map((p) => [
+              limit={overview ? 5 : 10}
+              ids={payments.map((p) => p.id)}
+              rows={payments.map((p) => () => [
                 date(p.paid_on),
                 <Link key={p.id} href={"/installments#" + p.policy_id}>
                   {label(p.policy_id)}

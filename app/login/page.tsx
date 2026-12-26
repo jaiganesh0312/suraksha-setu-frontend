@@ -1,4 +1,5 @@
-import Site from "../Site";
+import Access from "../Access";
+export const metadata = { title: "Sign in · SurakshaSetu" };
 export default function Page() {
-  return <Site page="login" />;
+  return <Access register={false} />;
 }

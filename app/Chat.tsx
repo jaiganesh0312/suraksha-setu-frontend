@@ -14,9 +14,8 @@ import {
 } from "lucide-react";
 import Loader from "./Loader";
 import Bridge from "./Bridge";
-import { Portal, Access, Landing } from "./Portal";
-import { Plans } from "./Account";
-import { useSession } from "./Shell";
+
+import { useSession, SessionStatus } from "./Shell";
 import { useRouter } from "next/navigation";
 import { Expired, request, resumeAfterLogin } from "./api";
 
@@ -58,7 +57,7 @@ const questions = [
   ],
 ] as const;
 
-function contextualQuestion(draft: string, plan: string, previous?: Turn) {
+function questionContext(draft: string, plan: string, previous?: Turn) {
   const question = draft.trim();
   const explicit = planNames.filter((name) =>
     question.toLowerCase().includes(name.toLowerCase()),
@@ -77,15 +76,22 @@ function contextualQuestion(draft: string, plan: string, previous?: Turn) {
     !/maternity|room rent|ambulance|dental|pre-existing|co-payment|premium|claim|ticket|payment/i.test(
       question,
     )
-      ? topic + " — "
-      : "";
+      ? topic.toLowerCase()
+      : undefined;
+  const priorPlans = planNames.filter((p) =>
+    prior.toLowerCase().includes(p.toLowerCase()),
+  );
+  const subject =
+    plan === "All plans" && followUp && priorPlans.length === 1
+      ? priorPlans[0]
+      : plan;
   const scope =
     !explicit.length &&
-    plan !== "All plans" &&
+    subject !== "All plans" &&
     !/my claim|my payment|my next|ticket/i.test(question)
-      ? plan + ": "
-      : "";
-  return scope + benefit + question;
+      ? subject
+      : undefined;
+  return { plan_context: scope, benefit_context: benefit };
 }
 type Answer = {
   answer: string;
@@ -109,7 +115,7 @@ function Reply({
   support,
 }: {
   result: Answer;
-  login: () => void;
+  login?: () => void;
   support: () => void;
 }) {
   return (
@@ -135,7 +141,7 @@ function Reply({
           {r.ticket.summary} · {r.ticket.id} · {r.ticket.status}
         </article>
       )}
-      {r.branches?.some((b) => b.status === "login") && (
+      {login && r.branches?.some((b) => b.status === "login") && (
         <button className="link" onClick={login}>
           Sign in to continue →
         </button>
@@ -149,9 +155,9 @@ function Reply({
   );
 }
 
-export default function Site({ page }: { page: string }) {
+export default function Chat() {
   const router = useRouter();
-  const { profile, failure } = useSession();
+  const { profile } = useSession();
   const token = profile ? "session" : "";
   const [panel, show] = useState<Panel | null>(null);
   const [draft, write] = useState(""),
@@ -163,7 +169,6 @@ export default function Site({ page }: { page: string }) {
   const busy =
     turns.length > 0 && !turns.at(-1)?.result && !turns.at(-1)?.error;
   useEffect(() => {
-    if (page !== "chat") return;
     const params = new URLSearchParams(location.search);
     const scope = params.get("plan");
     const frame = requestAnimationFrame(() => {
@@ -172,12 +177,17 @@ export default function Site({ page }: { page: string }) {
         select(scope);
         input.current?.focus();
       } else if (saved) {
-        write(saved);
+        const resume = saved.startsWith("{") ? JSON.parse(saved) : {};
+        if (Date.now() - resume.time < 600000) {
+          write(resume.message);
+          setTurns(resume.turns);
+          select(resume.plan);
+        }
         sessionStorage.removeItem("chatDraft");
       } else if (params.get("q")) write(params.get("q")!.slice(0, 980));
     });
     return () => cancelAnimationFrame(frame);
-  }, [page]);
+  }, []);
   useEffect(() => {
     if (panel) dialog.current?.showModal();
     else dialog.current?.close();
@@ -185,24 +195,33 @@ export default function Site({ page }: { page: string }) {
   useEffect(() => {
     if (turns.length) window.scrollTo(0, document.body.scrollHeight);
   }, [turns]);
+  // Only guest conversations are carried across an explicit sign-in.
+  function saveGuestChat(message: string) {
+    sessionStorage.setItem(
+      "chatDraft",
+      JSON.stringify({
+        message,
+        plan,
+        turns: token ? [] : turns,
+        time: Date.now(),
+      }),
+    );
+    resumeAfterLogin("/chat");
+  }
   async function send(message: string) {
     if (!message.trim() || busy) return;
     show(null);
     write("");
-    const named = planNames.filter((p) =>
-      message.toLowerCase().includes(p.toLowerCase()),
-    );
-    if (named.length) select(named.length === 1 ? named[0] : "All plans");
+    const context = questionContext(message, plan, turns.at(-1));
     const id = session.current;
     setTurns([...turns, { message }]);
     try {
-      const result = await request("chat", token, { message });
+      const result = await request("chat", token, { message, ...context });
       if (id === session.current) setTurns([...turns, { message, result }]);
     } catch (e) {
       if (id !== session.current) return;
       if (e instanceof Expired) {
-        sessionStorage.setItem("chatDraft", message);
-        resumeAfterLogin("/chat");
+        saveGuestChat(message);
         location.replace("/login");
 
         return;
@@ -211,133 +230,117 @@ export default function Site({ page }: { page: string }) {
     }
   }
   function login(message: string) {
-    sessionStorage.setItem("chatDraft", message);
-    resumeAfterLogin("/chat");
+    saveGuestChat(message);
     router.push("/login");
   }
+  if (profile === undefined) return <SessionStatus />;
   const active = turns.length > 0;
   return (
     <>
-      {page === "home" ? (
-        <Landing signed={!!token} />
-      ) : page === "plans" ? (
-        <main className="catalog">
-          <Plans
-            ask={(q) => router.push("/chat?plan=" + encodeURIComponent(q))}
-            member={profile?.member.name}
-            signed={!!token}
-          />
-        </main>
-      ) : page === "login" || page === "register" ? (
-        <Access register={page === "register"} />
-      ) : page !== "chat" ? (
-        <Portal page={page} profile={profile} failure={failure} />
-      ) : (
-        <main className={active ? "conversation" : ""}>
-          {!active ? (
-            <div className="intro">
-              <Bridge />
-              <h1>
-                How can I help <em>today?</em>
-              </h1>
-              <p>Ask about health insurance plans, coverage, or your claims.</p>
-            </div>
-          ) : (
-            <>
-              <button
-                className="new"
-                disabled={busy}
-                onClick={() => {
-                  setTurns([]);
-                  select("All plans");
-                  write("");
-                }}
-              >
-                <SquarePen />
-                New chat
-              </button>
-              <div aria-live="polite">
-                {turns.map(({ message, result, error }, i) => (
-                  <section key={i} className="turn">
-                    <div className="bubble">{message}</div>
-                    <strong>SurakshaSetu</strong>
-                    {result ? (
-                      <Reply
-                        result={result}
-                        login={() => login(message)}
-                        support={() => router.push("/support")}
-                      />
-                    ) : error ? (
-                      <p role="alert">
-                        {error}{" "}
-                        <button className="link" onClick={() => write(message)}>
-                          Edit question
-                        </button>
-                      </p>
-                    ) : (
-                      <Loader compact label="Checking…" />
-                    )}
-                  </section>
-                ))}
-              </div>
-            </>
-          )}
-          <form
-            className="composer"
-            onSubmit={(e) => {
-              e.preventDefault();
-              send(contextualQuestion(draft, plan, turns.at(-1)));
-            }}
-          >
-            <textarea
-              aria-label="Your question"
-              ref={input}
-              placeholder="Ask a question…"
-              value={draft}
-              onChange={(e) => write(e.target.value)}
-              maxLength={940}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.shiftKey &&
-                  !e.nativeEvent.isComposing
-                ) {
-                  e.preventDefault();
-                  if (draft.trim()) e.currentTarget.form?.requestSubmit();
-                }
+      <main className={active ? "conversation" : ""}>
+        {!active ? (
+          <div className="intro">
+            <Bridge />
+            <h1>
+              How can I help <em>today?</em>
+            </h1>
+            <p>Ask about health insurance plans, coverage, or your claims.</p>
+          </div>
+        ) : (
+          <>
+            <button
+              className="new"
+              onClick={() => {
+                session.current++;
+                setTurns([]);
+                select("All plans");
+                write("");
               }}
-            />
-            <div>
-              <button
-                type="button"
-                className="filter"
-                onClick={() => show("Plan filter")}
-              >
-                <Layers />
-                {plan}
-                <ChevronDown size={14} />
-              </button>
-              <button
-                aria-label="Send question"
-                className="send"
-                disabled={busy || !draft.trim()}
-              >
-                <ArrowUp size={23} />
-              </button>
-            </div>
-          </form>
-          {!active && (
-            <div className="suggestions">
-              {questions.map(([Icon, title]) => (
-                <button key={title} onClick={() => show(title)}>
-                  <Icon />
-                  {title}
-                </button>
+            >
+              <SquarePen />
+              New chat
+            </button>
+            <div aria-live="polite">
+              {turns.map(({ message, result, error }, i) => (
+                <section key={i} className="turn">
+                  <div className="bubble">{message}</div>
+                  <strong>SurakshaSetu</strong>
+                  {result ? (
+                    <Reply
+                      result={result}
+                      login={token ? undefined : () => login(message)}
+                      support={() => router.push("/support")}
+                    />
+                  ) : error ? (
+                    <p role="alert">
+                      {error}{" "}
+                      <button className="link" onClick={() => write(message)}>
+                        Edit question
+                      </button>
+                    </p>
+                  ) : (
+                    <Loader compact label="Checking…" />
+                  )}
+                </section>
               ))}
             </div>
-          )}
-        </main>
-      )}
+          </>
+        )}
+        <form
+          className="composer"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(draft.trim());
+          }}
+        >
+          <textarea
+            aria-label="Your question"
+            ref={input}
+            placeholder="Ask a question…"
+            value={draft}
+            onChange={(e) => write(e.target.value)}
+            maxLength={940}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                if (draft.trim()) e.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          <div>
+            <button
+              type="button"
+              className="filter"
+              onClick={() => show("Plan filter")}
+            >
+              <Layers />
+              {plan}
+              <ChevronDown size={14} />
+            </button>
+            <button
+              aria-label="Send question"
+              className="send"
+              disabled={busy || !draft.trim()}
+            >
+              <ArrowUp size={23} />
+            </button>
+          </div>
+        </form>
+        {!active && (
+          <div className="suggestions">
+            {questions.map(([Icon, title]) => (
+              <button key={title} onClick={() => show(title)}>
+                <Icon />
+                {title}
+              </button>
+            ))}
+          </div>
+        )}
+      </main>
       <dialog
         ref={dialog}
         aria-label={panel || "Options"}
@@ -366,7 +369,7 @@ export default function Site({ page }: { page: string }) {
                     onClick={() => {
                       write(question);
                       show(null);
-                      if (panel === "Compare plans") select("All plans");
+
                       requestAnimationFrame(() => input.current?.focus());
                     }}
                   >

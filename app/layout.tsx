@@ -1,3 +1,4 @@
+import "@fontsource-variable/inter/index.css";
 import "./globals.css";
 import Shell from "./Shell";
 export const metadata = {
@@ -7,7 +8,14 @@ export const metadata = {
 };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en-IN">
+    <html lang="en-IN" data-theme="3" suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{const theme=["Evergreen","Sandstone","Forest","Porcelain","Graphite"].indexOf(localStorage.getItem("palette"));if(theme>=0)document.documentElement.dataset.theme=theme}catch{}`,
+          }}
+        />
+      </head>
       <body>
         <Shell>{children}</Shell>
       </body>

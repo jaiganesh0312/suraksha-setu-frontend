@@ -18,7 +18,9 @@ Open [http://localhost:3000](http://localhost:3000) with your browser to see the
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Start the matching FastAPI backend with a seeded database. Set `SURAKSHA_API_URL` in `.env.local` if it runs somewhere other than `http://127.0.0.1:8000`. Home and Plans fetch the public `GET /plans` catalog. Checkout and the catalog share the same premium calculations.
+
+Inter is served locally from `@fontsource-variable/inter`. Tailwind utilities for the shadcn components are compiled with the Turbopack loader.
 
 ## Learn More
 

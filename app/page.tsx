@@ -1,4 +1,5 @@
-import Site from "./Site";
+import Landing from "./Landing";
+export const metadata = { title: "Health insurance · SurakshaSetu" };
 export default function Page() {
-  return <Site page="home" />;
+  return <Landing />;
 }
