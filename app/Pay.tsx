@@ -67,6 +67,7 @@ type Phase =
   | "opening"
   | "verifying"
   | "pending"
+  | "review"
   | "paid"
   | "unconfirmed";
 export default function Pay({
@@ -115,6 +116,11 @@ export default function Pay({
       try {
         const result = await request("me/checkout/verify", "session", payment!);
         if (cancelled) return;
+        if (result.review) {
+          setPhase("review");
+          resolved(false, payment!.receipt);
+          return;
+        }
         if (!result.paid && attempt < 4) {
           timer = window.setTimeout(() => verify(attempt + 1), 1800);
           return;
@@ -222,6 +228,11 @@ export default function Pay({
             phase === "opening" ? "Opening checkout…" : "Confirming payment…"
           }
         />
+      ) : phase === "review" ? (
+        <>
+          <p>Payment received and sent for review. Do not pay again.</p>
+          <Link href="/payments">View receipt and support request</Link>
+        </>
       ) : phase === "paid" ? (
         <>
           <p>Payment confirmed · {money(amount)}</p>

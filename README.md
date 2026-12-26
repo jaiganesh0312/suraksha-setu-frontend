@@ -40,3 +40,9 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 ### Razorpay logo
 
 For local checkout, set `NEXT_PUBLIC_RAZORPAY_LOGO_URL` in `.env.local` to a publicly accessible HTTPS PNG before starting or building Next.js. The backend serves the mark at `/assets/suraksha-setu.png`. Update the variable when your tunnel host changes. For deployment, the default uses the frontend's own `/suraksha-setu.png`.
+
+### Payment review and OTP throttling
+
+Run the matching backend database migration before starting the portal. The Payments page separates credits from captured funds awaiting review. Review tickets contain the related order reference.
+
+For a private setup behind a trusted ingress, set the server-only `OTP_PROXY_SECRET` to the same value on both servers. Set `TRUSTED_CLIENT_IP_HEADER` only when the ingress overwrites that header with a single client IP and neither application server is directly accessible. Otherwise leave both unset. The backend will throttle requests by the address of the connecting peer.

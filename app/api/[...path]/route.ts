@@ -32,12 +32,22 @@ async function proxy(
   )
     return new Response(null, { status: 403 });
   const key = req.cookies.get("setu")?.value;
+  // Only enable behind an ingress that replaces this header with the peer IP.
+  // No client-supplied forwarding chain or proxy secret is passed through.
+  const header = process.env.TRUSTED_CLIENT_IP_HEADER;
+  const client = header && req.headers.get(header);
+  const secret = process.env.OTP_PROXY_SECRET;
+  const source =
+    route === "auth/email/otp" && client && secret
+      ? { "X-Setu-Client": client, "X-Setu-Proxy": secret }
+      : undefined;
   const response = await fetch(
     (process.env.SURAKSHA_API_URL || "http://127.0.0.1:8000") + "/" + route,
     {
       method: req.method,
       headers: {
         "Content-Type": "application/json",
+        ...source,
         ...(key ? { Authorization: "Bearer " + key } : {}),
       },
       body: post ? await req.text() : undefined,

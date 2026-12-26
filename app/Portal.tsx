@@ -22,9 +22,15 @@ import { request, money, Expired, signInAgain } from "./api";
 type Ticket = {
   id: string;
   summary: string;
+  topic?: string;
+  description?: string;
+  reference?: string;
   status: string;
   created_at: string;
 };
+function ticketLabel(id: string) {
+  return id.length > 16 ? "TKT…" + id.slice(-10) : id;
+}
 export type Member = {
   member: { name: string; phone: string | null; city: string; email: string };
   tickets: Ticket[];
@@ -227,6 +233,9 @@ export default function Portal({ page }: { page: string }) {
           p.id.slice(-6),
       ),
     );
+    data.reviews?.forEach((r) =>
+      records.set(r.reference, "Review · " + r.payment_id),
+    );
     data.pending?.forEach((p) =>
       records.set(
         p.reference,
@@ -278,6 +287,15 @@ export default function Portal({ page }: { page: string }) {
           </h2>
           <Link href="/chat">Ask Setu</Link>
         </div>
+        {!!data.unavailable?.length && (
+          <p role="status">
+            Some earlier orders couldn’t be checked. If you’ve already paid,
+            check the status before trying again.{" "}
+            <button className="link" onClick={refreshStatus}>
+              Check again
+            </button>
+          </p>
+        )}
         {data.pending?.map((item, i) => (
           <article role="status" key={i}>
             <h3>
@@ -293,7 +311,14 @@ export default function Portal({ page }: { page: string }) {
               {item.paid_at &&
                 " · " + new Date(item.paid_at * 1000).toLocaleString("en-IN")}
             </p>
-            {page !== "support" && (
+            {item.ticket && (
+              <p>
+                Confirmation is delayed. Support request{" "}
+                <Link href="/support">{ticketLabel(item.ticket)}</Link> is open.
+                No further payment is needed.
+              </p>
+            )}
+            {!item.ticket && page !== "support" && (
               <p>
                 {help(
                   "installment",
@@ -591,6 +616,32 @@ export default function Portal({ page }: { page: string }) {
               </article>
             );
           })}
+        {(overview || page === "payments") &&
+          data.reviews?.map((r) => (
+            <article key={r.payment_id} id={"review-" + r.reference}>
+              <h3>
+                {r.plan || label(r.policy)} ·{" "}
+                {r.currency === "INR"
+                  ? money(r.amount_minor / 100)
+                  : r.currency + " " + r.amount_minor + " minor units"}{" "}
+                · {r.status === "review" ? "Payment under review" : "Refunded"}
+              </h3>
+              <p>
+                {r.reason}. This payment wasn’t applied to your policy.
+                {r.status === "review" &&
+                  " Please don’t pay again. Support will check whether a refund is needed."}
+              </p>
+              <p>
+                Recorded {date(r.received_at)} · Payment {r.payment_id}
+              </p>
+              <p>Order reference {r.reference}</p>
+              {r.ticket_id && (
+                <Link href="/support">
+                  Support request {ticketLabel(r.ticket_id)}
+                </Link>
+              )}
+            </article>
+          ))}
         {(overview || page === "payments") && payments && (
           <article>
             <h3>Payment history</h3>
@@ -741,11 +792,22 @@ export default function Portal({ page }: { page: string }) {
             {submitted && <p role="status">Open request · {submitted.id}</p>}
             <h3>Ticket history</h3>
             <Table
-              columns={["Reference", "Opened", "Topic", "Status"]}
+              columns={["Reference", "Opened", "Topic", "Status", "Details"]}
               rows={(submitted
                 ? [submitted, ...tickets.filter((t) => t.id !== submitted.id)]
                 : tickets
-              ).map((t) => [t.id, date(t.created_at), t.summary, t.status])}
+              ).map((t) => [
+                ticketLabel(t.id),
+                date(t.created_at),
+                t.topic || t.summary,
+                t.status,
+                <details key={t.id}>
+                  <summary>View request</summary>
+                  {t.description && <p>{t.description}</p>}
+                  {t.reference && <p>Related record · {t.reference}</p>}
+                  <p>Full reference · {t.id}</p>
+                </details>,
+              ])}
             />
           </article>
         )}

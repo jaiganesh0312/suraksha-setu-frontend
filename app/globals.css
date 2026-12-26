@@ -944,7 +944,8 @@ progress::-webkit-progress-value {
 .workspace label {
   max-width: 420px;
 }
-select {
+select,
+.support-note {
   width: 100%;
   display: block;
   margin: 10px 0 16px;
@@ -1579,11 +1580,7 @@ footer a {
 }
 
 .support-note {
-  display: block;
-  width: 100%;
   min-height: 7rem;
-  border: 1px solid currentColor;
-  padding: 0.75rem;
   resize: vertical;
 }
 .workspace :is(td, article, details) {

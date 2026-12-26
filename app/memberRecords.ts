@@ -2,7 +2,21 @@ import { useRef, useState, useEffect } from "react";
 import { request, Expired, signInAgain } from "./api";
 
 type Records = {
+  unavailable: string[];
+  reviews: {
+    reference: string;
+    payment_id: string;
+    amount_minor: number;
+    currency: string;
+    received_at: string;
+    status: "review" | "refunded";
+    reason: string;
+    ticket_id: string;
+    plan: string | null;
+    policy: string;
+  }[];
   pending: {
+    ticket?: string;
     reference: string;
     paid_at?: number;
     plan: string | null;
@@ -106,6 +120,7 @@ export function useMemberRecords(page: string, enabled: boolean) {
         const result = await request("me/" + endpoints[id][0], "session");
         if (!active || versions.get(id) !== version) return;
         if (id === "pending") {
+          result.unavailable ??= [];
           const finished = pending.some(
             (old) =>
               !result.pending.some(
