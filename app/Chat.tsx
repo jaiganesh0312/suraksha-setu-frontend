@@ -12,6 +12,7 @@ import {
   SquarePen,
   X,
 } from "lucide-react";
+import SavedChats from "./SavedChats";
 import Loader from "./Loader";
 import Bridge from "./Bridge";
 
@@ -57,43 +58,69 @@ const questions = [
   ],
 ] as const;
 
-function questionContext(draft: string, plan: string, previous?: Turn) {
+const topics: Record<string, string> = {
+  "3": "sum insured",
+  "4.1": "room rent",
+  "4.2": "hospitalisation",
+  "4.3": "ambulance",
+  "4.4": "day care",
+  "4.5": "maternity",
+  "5": "waiting period",
+  "6": "co-payment",
+  "7": "exclusions",
+  "9": "cancellation",
+  "11": "premium installments",
+};
+
+function questionContext(draft: string, plan: string, turns: Turn[]) {
   const question = draft.trim();
-  const explicit = planNames.filter((name) =>
+  // Never let a public filter change a private request into a plan lookup.
+  if (
+    /\b(my|our|ticket|payments?|installments?|claim status|how much do i owe)\b/i.test(
+      question,
+    )
+  )
+    return {};
+  const explicit = planNames.some((name) =>
     question.toLowerCase().includes(name.toLowerCase()),
   );
-  const prior = previous?.result?.status === "answered" ? previous.message : "";
-  const topic = prior.match(
-    /\b(maternity|room rent|ambulance|dental|pre-existing (?:conditions|diseases)|co-payment|premium installments?)\b/i,
-  )?.[0];
   const followUp =
     /^(how long|how much|what about|and |is (it|that)|what('s| is) (the |its )?(wait|limit)|does (it|that))/i.test(
       question,
     );
-  const benefit =
-    followUp &&
-    topic &&
-    !/maternity|room rent|ambulance|dental|pre-existing|co-payment|premium|claim|ticket|payment/i.test(
+  const last = turns.at(-1)?.result;
+  const citations =
+    last?.status === "answered" && !last.branches?.length
+      ? (last.citations ?? [])
+      : [];
+  const previousPlans = [...new Set(citations.map((c) => c.plan_name))];
+  const shortPlan = followUp
+    ? planNames.find((name) =>
+        new RegExp("\\b" + name.slice(5) + "\\b", "i").test(question),
+      )
+    : undefined;
+  const context =
+    shortPlan ??
+    (plan !== "All plans"
+      ? plan
+      : followUp && previousPlans.length === 1
+        ? previousPlans[0]
+        : undefined);
+  const hasTopic =
+    /maternity|room|ambulance|dental|pre-existing|co-pay|premium|claim|sum insured|cataract|day care|exclusions|waiting period|cancel|hospitalisation/i.test(
       question,
-    )
-      ? topic.toLowerCase()
-      : undefined;
-  const priorPlans = planNames.filter((p) =>
-    prior.toLowerCase().includes(p.toLowerCase()),
-  );
-  const subject =
-    plan === "All plans" && followUp && priorPlans.length === 1
-      ? priorPlans[0]
-      : plan;
-  const scope =
-    !explicit.length &&
-    subject !== "All plans" &&
-    !/my claim|my payment|my next|ticket/i.test(question)
-      ? subject
-      : undefined;
-  return { plan_context: scope, benefit_context: benefit };
+    );
+  const section = citations[0]?.section;
+  const benefit =
+    followUp && !hasTopic && section ? topics[section] : undefined;
+  return {
+    plan_context: explicit ? undefined : context,
+    benefit_context: benefit,
+  };
 }
 type Answer = {
+  history_error?: boolean;
+  conversation_id?: string;
   answer: string;
   status: string;
   branches: { status: string }[];
@@ -107,7 +134,12 @@ type Answer = {
   rows: { plan_name: string; text: string; citation: string }[];
   ticket?: { id: string; status: string; summary: string };
 };
-type Turn = { message: string; result?: Answer; error?: string };
+export type Turn = {
+  message: string;
+  private?: boolean;
+  result?: Answer;
+  error?: string;
+};
 type Panel = "Plan filter" | (typeof questions)[number][1];
 function Reply({
   result: r,
@@ -121,6 +153,11 @@ function Reply({
   return (
     <>
       <p>{r.answer}</p>
+      {r.history_error && (
+        <p role="alert">
+          This reply could not be saved. Your answer is still available here.
+        </p>
+      )}
       {r.rows?.map((row, i) => (
         <article key={i}>
           <b>{row.plan_name}</b>
@@ -166,8 +203,22 @@ export default function Chat() {
   const dialog = useRef<HTMLDialogElement>(null),
     input = useRef<HTMLTextAreaElement>(null);
   const session = useRef(0);
+  const [save, setSave] = useState(false);
+  const [thread, setThread] = useState<string>();
+  function changeChat(id?: string, history: Turn[] = []) {
+    session.current++;
+    setThread(id);
+    setSave(Boolean(id));
+    setTurns(history);
+    select("All plans");
+    write("");
+    requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+  }
   const busy =
-    turns.length > 0 && !turns.at(-1)?.result && !turns.at(-1)?.error;
+    turns.length > 0 &&
+    !turns.at(-1)?.private &&
+    !turns.at(-1)?.result &&
+    !turns.at(-1)?.error;
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const scope = params.get("plan");
@@ -212,12 +263,21 @@ export default function Chat() {
     if (!message.trim() || busy) return;
     show(null);
     write("");
-    const context = questionContext(message, plan, turns.at(-1));
+    const context = questionContext(message, plan, turns);
     const id = session.current;
     setTurns([...turns, { message }]);
     try {
-      const result = await request("chat", token, { message, ...context });
-      if (id === session.current) setTurns([...turns, { message, result }]);
+      const result = await request("chat", token, {
+        message,
+        ...context,
+        ...(token && save
+          ? { save_history: true, conversation_id: thread }
+          : {}),
+      });
+      if (id === session.current) {
+        if (result.conversation_id) setThread(result.conversation_id);
+        setTurns([...turns, { message, result }]);
+      }
     } catch (e) {
       if (id !== session.current) return;
       if (e instanceof Expired) {
@@ -238,6 +298,24 @@ export default function Chat() {
   return (
     <>
       <main className={active ? "conversation" : ""}>
+        {(token || active) && (
+          <div className="chat-tools">
+            {token && (
+              <SavedChats
+                busy={busy}
+                resume={changeChat}
+                removed={(id) => {
+                  if (id === thread) changeChat();
+                }}
+              />
+            )}
+            {active && (
+              <button className="new" onClick={() => changeChat()}>
+                <SquarePen /> New chat
+              </button>
+            )}
+          </div>
+        )}
         {!active ? (
           <div className="intro">
             <Bridge />
@@ -248,41 +326,36 @@ export default function Chat() {
           </div>
         ) : (
           <>
-            <button
-              className="new"
-              onClick={() => {
-                session.current++;
-                setTurns([]);
-                select("All plans");
-                write("");
-              }}
-            >
-              <SquarePen />
-              New chat
-            </button>
             <div aria-live="polite">
-              {turns.map(({ message, result, error }, i) => (
-                <section key={i} className="turn">
-                  <div className="bubble">{message}</div>
-                  <strong>SurakshaSetu</strong>
-                  {result ? (
-                    <Reply
-                      result={result}
-                      login={token ? undefined : () => login(message)}
-                      support={() => router.push("/support")}
-                    />
-                  ) : error ? (
-                    <p role="alert">
-                      {error}{" "}
-                      <button className="link" onClick={() => write(message)}>
-                        Edit question
-                      </button>
-                    </p>
-                  ) : (
-                    <Loader compact label="Checking…" />
-                  )}
-                </section>
-              ))}
+              {turns.map(({ message, result, error, private: omitted }, i) =>
+                omitted ? (
+                  <p key={i} className="chat-omitted">
+                    A private request was omitted. Ask again for current account
+                    details.
+                  </p>
+                ) : (
+                  <section key={i} className="turn">
+                    <div className="bubble">{message}</div>
+                    <strong>SurakshaSetu</strong>
+                    {result ? (
+                      <Reply
+                        result={result}
+                        login={token ? undefined : () => login(message)}
+                        support={() => router.push("/support")}
+                      />
+                    ) : error ? (
+                      <p role="alert">
+                        {error}{" "}
+                        <button className="link" onClick={() => write(message)}>
+                          Edit question
+                        </button>
+                      </p>
+                    ) : (
+                      <Loader compact label="Checking…" />
+                    )}
+                  </section>
+                ),
+              )}
             </div>
           </>
         )}
@@ -293,6 +366,21 @@ export default function Chat() {
             send(draft.trim());
           }}
         >
+          {token && (
+            <label className="chat-save">
+              <input
+                type="checkbox"
+                checked={save}
+                disabled={busy}
+                onChange={(e) => {
+                  setSave(e.target.checked);
+                  if (!e.target.checked) setThread(undefined);
+                }}
+              />
+              Save to history
+              {save && <span>New messages · 30 days</span>}
+            </label>
+          )}
           <textarea
             aria-label="Your question"
             ref={input}

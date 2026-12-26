@@ -18,13 +18,22 @@ async function proxy(
     : [
         "plans",
         "me/profile",
+        "me/chats",
         "me/checkout/pending",
         "me/policy",
         "me/claims",
         "me/payments/history",
         "me/payments/summary",
       ];
-  if (!allowed.includes(route)) return new Response(null, { status: 404 });
+  const savedChat =
+    /^me\/chats\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(\/delete)?$/.exec(
+      route,
+    );
+  if (
+    !allowed.includes(route) &&
+    !(savedChat && Boolean(savedChat[1]) === post)
+  )
+    return new Response(null, { status: 404 });
   if (
     post &&
     (req.headers.get("content-type") !== "application/json" ||
@@ -78,6 +87,12 @@ async function proxy(
       headers: { "Cache-Control": "private, no-store" },
     },
   );
+  if (route === "chat") {
+    for (const header of ["X-Request-ID", "Server-Timing"]) {
+      const value = response?.headers.get(header);
+      if (value) result.headers.set(header, value);
+    }
+  }
   const retryAfter = response?.headers.get("Retry-After");
   if (route === "auth/email/otp" && response?.status === 429 && retryAfter)
     result.headers.set("Retry-After", retryAfter);

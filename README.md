@@ -50,3 +50,9 @@ The backend allows five requests per email and 300 per shared peer every ten min
 For local use leave `OTP_PROXY_SECRET` and `TRUSTED_CLIENT_IP_HEADER` unset. Next.js users share the higher peer allowance. Someone rotating email addresses could still exhaust it.
 
 For per-IP isolation set the same private `OTP_PROXY_SECRET` on both servers and set `TRUSTED_CLIENT_IP_HEADER` on Next.js to a single IP header overwritten by a trusted ingress. Block direct access to both application servers. With a secret configured, missing or invalid assertions use the stricter ten-request IP allowance against the connecting peer, so configure both servers together.
+
+### Ask Setu
+
+Run the matching backend migration before starting the portal. Guests can ask public questions. After sign-in, select **Save to history** before sending a question. **Saved chats** lets you reopen or delete a conversation. The last 40 turns are retained for up to 30 days after the last question. A member can keep 30 conversations. Shared demo accounts also share saved conversations.
+
+Private account requests leave a placeholder. Ask again for the latest account details. Resuming a chat never repeats a ticket creation or account lookup. Follow-ups use the previous reply’s published citations to resolve the plan and topic. The full conversation stays out of model requests.
