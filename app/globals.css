@@ -1511,3 +1511,60 @@ footer a {
     opacity: 1;
   }
 }
+.quote-inputs {
+  display: flex;
+  gap: 24px;
+  align-items: end;
+  flex-wrap: wrap;
+  margin: 24px 0;
+}
+.quote-inputs label,
+.quote-inputs fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+.quote-inputs fieldset div {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  gap: 4px;
+}
+.quote-inputs button {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 13px 16px;
+}
+.quote-inputs button[aria-pressed="true"] {
+  background: var(--ink);
+  color: white;
+}
+.total,
+.existing {
+  background: var(--wash);
+  padding: 14px;
+  margin: 14px 0;
+}
+.total details div {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 0;
+  font-size: 14px;
+}
+.existing a {
+  text-decoration: underline;
+}
+.workspace details p {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .quote-inputs fieldset div {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .quote-inputs fieldset,
+  .quote-inputs label {
+    width: 100%;
+  }
+}

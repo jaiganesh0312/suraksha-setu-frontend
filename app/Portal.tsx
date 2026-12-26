@@ -324,6 +324,7 @@ type Records = {
     installment_no: number;
   }[];
   summaries: {
+    frequency: string;
     policy_id: string;
     paid_installments: number;
     total_installments: number;
@@ -450,7 +451,7 @@ export function Portal({
         id !== "pending" &&
         !overview &&
         page !== id &&
-        !(page === "profile" && id === "policies")
+        !(["profile", "installments"].includes(page) && id === "policies")
       )
         continue;
       request("me/" + path, "session")
@@ -562,7 +563,7 @@ export function Portal({
                         Sum insured<b>{money(p.sum_insured)}</b>
                       </span>
                       <span>
-                        Annual premium<b>{money(p.premium)}</b>
+                        Yearly total<b>{money(p.premium)}</b>
                       </span>
                     </div>
                     <p>
@@ -626,9 +627,9 @@ export function Portal({
         {!overview &&
           ["claims", "installments", "payments"].includes(page) &&
           !errors.length &&
-          !Object.keys(data).some((key) => key !== "pending") && (
-            <Loader label="Loading records…" />
-          )}
+          !Object.keys(data).some(
+            (key) => key !== "pending" && key !== "policies",
+          ) && <Loader label="Loading records…" />}
         {(overview || page === "claims") && claims && (
           <article>
             <h3>Claims</h3>
@@ -659,25 +660,40 @@ export function Portal({
         )}
         {page === "installments" &&
           summaries?.map((s) => {
+            const policy = policies?.find((p) => p.id === s.policy_id);
             const next = s.installments.find((i) => i.balance > 0);
             return (
               <article id={s.policy_id} key={s.policy_id}>
-                <progress
-                  aria-label="Installments paid"
-                  max={s.total_installments}
-                  value={s.paid_installments}
-                />
                 <h3>
-                  {s.policy_id} · {s.paid_installments} of{" "}
-                  {s.total_installments} paid
+                  {policy?.plan_name || "Policy"} ·{" "}
+                  {s.frequency.replace("_", " ")} ·{" "}
+                  {s.outstanding
+                    ? s.paid_installments +
+                      " of " +
+                      s.total_installments +
+                      " paid"
+                    : "Paid in full"}
                 </h3>
-                <p>
-                  {s.remaining_installments} remaining · {money(s.outstanding)}{" "}
-                  outstanding
-                </p>
-                <p>
-                  {money(s.due_now)} due now · {money(s.overdue)} overdue
-                </p>
+                <details>
+                  <summary>Policy ending {s.policy_id.slice(-6)}</summary>
+                  <p>{s.policy_id}</p>
+                </details>
+                {s.outstanding > 0 && (
+                  <>
+                    <progress
+                      aria-label="Installments paid"
+                      max={s.total_installments}
+                      value={s.paid_installments}
+                    />
+                    <p>
+                      {s.remaining_installments} remaining ·{" "}
+                      {money(s.outstanding)} outstanding
+                    </p>
+                    <p>
+                      {money(s.due_now)} due now · {money(s.overdue)} overdue
+                    </p>
+                  </>
+                )}
                 {s.next_due_date && (
                   <p>
                     Next scheduled payment · {money(s.next_amount)} on{" "}
