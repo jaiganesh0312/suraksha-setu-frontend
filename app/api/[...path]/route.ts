@@ -12,9 +12,11 @@ async function proxy(
         "auth/logout",
         "chat",
         "me/checkout",
+        "me/checkout/verify",
       ]
     : [
         "me/profile",
+        "me/checkout/pending",
         "me/policy",
         "me/claims",
         "me/payments/history",

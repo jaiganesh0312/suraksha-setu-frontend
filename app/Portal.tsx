@@ -1,3 +1,4 @@
+import Pay from "./Pay";
 import { useEffect, useState } from "react";
 import {
   InputOTP,
@@ -282,35 +283,6 @@ export function Access({ register }: { register: boolean }) {
     </main>
   );
 }
-export function Pay({ order, amount }: { order: object; amount: number }) {
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  return (
-    <div>
-      <button
-        className="primary"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          try {
-            const { url } = await request("me/checkout", "session", order);
-            location.assign(url);
-          } catch (e) {
-            setError((e as Error).message);
-            setBusy(false);
-          }
-        }}
-      >
-        {busy ? (
-          <Loader compact label="Opening checkout…" />
-        ) : (
-          "Pay " + money(amount) + " · Razorpay test"
-        )}
-      </button>
-      {error && <p role="alert">{error}</p>}
-    </div>
-  );
-}
 type Ticket = {
   id: string;
   summary: string;
@@ -322,6 +294,7 @@ export type Member = {
   tickets: Ticket[];
 };
 type Records = {
+  pending: { plan: string | null; policy: string; amount: number }[];
   policies: {
     id: string;
     plan_name: string;
@@ -430,7 +403,9 @@ function Table({
         ? "claims on file"
         : columns.includes("Topic")
           ? "support requests yet"
-          : "payment records yet"}
+          : columns.includes("Plan")
+            ? "policies yet"
+            : "payment records yet"}
       .
     </p>
   );
@@ -459,12 +434,25 @@ export function Portal({
     if (!profile) return;
     let active = true;
     for (const [id, path] of Object.entries({
+      pending: "checkout/pending",
       policies: "policy",
       claims: "claims",
       installments: "payments/summary",
       payments: "payments/history",
     })) {
-      if (!overview && page !== id) continue;
+      if (
+        id === "pending" &&
+        !overview &&
+        !["profile", "payments", "policies", "installments"].includes(page)
+      )
+        continue;
+      if (
+        id !== "pending" &&
+        !overview &&
+        page !== id &&
+        !(page === "profile" && id === "policies")
+      )
+        continue;
       request("me/" + path, "session")
         .then((r) => {
           if (active) setData((d) => ({ ...d, ...r }));
@@ -522,6 +510,21 @@ export function Portal({
           </h2>
           <Link href="/chat">Ask Setu</Link>
         </div>
+        {data.pending?.map((item, i) => (
+          <article role="status" key={i}>
+            <h3>
+              {item.plan || item.policy} · {money(item.amount)} received by
+              Razorpay
+            </h3>
+            <p>
+              {item.plan ? "Policy activation" : "Installment posting"} is
+              waiting for a signed payment notification. Do not pay again.
+            </p>
+            <button className="link" onClick={() => location.reload()}>
+              Refresh status
+            </button>
+          </article>
+        ))}
         {errors.length > 0 && (
           <p role="alert">
             Couldn’t load {errors.join(", ")}.{" "}
@@ -533,7 +536,7 @@ export function Portal({
             {!policies && !errors.includes("policies") && (
               <Loader label="Loading policies…" />
             )}
-            {policies?.length === 0 && (
+            {policies?.length === 0 && !data.pending?.length && (
               <article>
                 <h3>Find your first policy</h3>
                 <p>
@@ -623,7 +626,9 @@ export function Portal({
         {!overview &&
           ["claims", "installments", "payments"].includes(page) &&
           !errors.length &&
-          !Object.keys(data).length && <Loader label="Loading records…" />}
+          !Object.keys(data).some((key) => key !== "pending") && (
+            <Loader label="Loading records…" />
+          )}
         {(overview || page === "claims") && claims && (
           <article>
             <h3>Claims</h3>
@@ -728,6 +733,19 @@ export function Portal({
         )}
         {page === "profile" && (
           <article>
+            <h3>My policies</h3>
+            {policies && (
+              <Table
+                columns={["Plan", "Status", "Cover", "End date"]}
+                rows={policies.map((p) => [
+                  p.plan_name,
+                  p.status,
+                  money(p.sum_insured),
+                  date(p.end_date),
+                ])}
+              />
+            )}
+            <Link href="/policies">View policy details</Link>
             <h3>Personal details</h3>
             <dl>
               {Object.entries({

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { money } from "./api";
-import { Pay } from "./Portal";
+import Pay from "./Pay";
 import Link from "next/link";
 import plans from "./plans.json";
 
