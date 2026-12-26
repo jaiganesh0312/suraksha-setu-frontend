@@ -78,6 +78,9 @@ async function proxy(
       headers: { "Cache-Control": "private, no-store" },
     },
   );
+  const retryAfter = response?.headers.get("Retry-After");
+  if (route === "auth/email/otp" && response?.status === 429 && retryAfter)
+    result.headers.set("Retry-After", retryAfter);
   if (access)
     result.cookies.set("setu", access, {
       httpOnly: true,

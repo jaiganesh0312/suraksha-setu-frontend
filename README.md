@@ -45,4 +45,8 @@ For local checkout, set `NEXT_PUBLIC_RAZORPAY_LOGO_URL` in `.env.local` to a pub
 
 Run the matching backend database migration before starting the portal. The Payments page separates credits from captured funds awaiting review. Review tickets contain the related order reference.
 
-For a private setup behind a trusted ingress, set the server-only `OTP_PROXY_SECRET` to the same value on both servers. Set `TRUSTED_CLIENT_IP_HEADER` only when the ingress overwrites that header with a single client IP and neither application server is directly accessible. Otherwise leave both unset. The backend will throttle requests by the address of the connecting peer.
+The backend allows five requests per email and 300 per shared peer every ten minutes by default. The portal forwards the remaining wait time in the `Retry-After` header when either limit is reached.
+
+For local use leave `OTP_PROXY_SECRET` and `TRUSTED_CLIENT_IP_HEADER` unset. Next.js users share the higher peer allowance. Someone rotating email addresses could still exhaust it.
+
+For per-IP isolation set the same private `OTP_PROXY_SECRET` on both servers and set `TRUSTED_CLIENT_IP_HEADER` on Next.js to a single IP header overwritten by a trusted ingress. Block direct access to both application servers. With a secret configured, missing or invalid assertions use the stricter ten-request IP allowance against the connecting peer, so configure both servers together.
