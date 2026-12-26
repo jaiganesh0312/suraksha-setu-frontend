@@ -18,6 +18,7 @@ import {
   UserRound,
   ChevronDown,
 } from "lucide-react";
+import Loader from "./Loader";
 import Bridge from "./Bridge";
 import { request, money, Expired } from "./api";
 import plans from "./plans.json";
@@ -114,11 +115,11 @@ export function Access({ register }: { register: boolean }) {
   return (
     <main className="access">
       <section>
-        <small>SurakshaSetu / Member access</small>
+        <small>SurakshaSetu</small>
         <h2>
-          Your policy,
+          Manage your
           <br />
-          <em>from cover to claim.</em>
+          <em>health cover.</em>
         </h2>
         <Bridge />
         <p>
@@ -128,6 +129,7 @@ export function Access({ register }: { register: boolean }) {
       </section>
       <form
         key={sent ? "code" : "details"}
+        className={sent ? "verification" : undefined}
         onSubmit={(e) => {
           e.preventDefault();
           submit();
@@ -142,7 +144,7 @@ export function Access({ register }: { register: boolean }) {
             ? "Verify your email"
             : register
               ? "Create your account"
-              : "Welcome back"}
+              : "Sign in"}
         </h2>
         <p>
           {sent
@@ -244,13 +246,17 @@ export function Access({ register }: { register: boolean }) {
           className="primary"
           disabled={busy || (sent && code.length !== 6)}
         >
-          {busy
-            ? "Please wait…"
-            : sent
-              ? register
-                ? "Verify and register"
-                : "Verify and sign in"
-              : "Request code"}
+          {busy ? (
+            <Loader compact label={sent ? "Verifying…" : "Requesting code…"} />
+          ) : sent ? (
+            register ? (
+              "Verify and register"
+            ) : (
+              "Verify and sign in"
+            )
+          ) : (
+            "Request code"
+          )}
         </Button>
         <Button
           variant="link"
@@ -295,7 +301,11 @@ export function Pay({ order, amount }: { order: object; amount: number }) {
           }
         }}
       >
-        {busy ? "Opening…" : "Pay " + money(amount) + " · Razorpay test"}
+        {busy ? (
+          <Loader compact label="Opening checkout…" />
+        ) : (
+          "Pay " + money(amount) + " · Razorpay test"
+        )}
       </button>
       {error && <p role="alert">{error}</p>}
     </div>
@@ -472,7 +482,7 @@ export function Portal({
   if (!profile)
     return (
       <main>
-        {failure || "Checking your session…"}{" "}
+        {failure || <Loader label="Checking your session…" />}{" "}
         {failure && <button onClick={() => location.reload()}>Retry</button>}
       </main>
     );
@@ -521,7 +531,7 @@ export function Portal({
         {(overview || page === "policies") && (
           <>
             {!policies && !errors.includes("policies") && (
-              <p role="status">Loading policies…</p>
+              <Loader label="Loading policies…" />
             )}
             {policies?.length === 0 && (
               <article>
@@ -559,7 +569,19 @@ export function Portal({
                   </section>
                   <div>
                     <small>{p.frequency.replace("_", " ")} billing</small>
-                    {overview && bill ? (
+                    {overview && bill && bill.outstanding === 0 ? (
+                      <>
+                        <h3>Paid in full</h3>
+                        <p>
+                          {bill.total_installments === 1
+                            ? "Annual premium received."
+                            : "All " +
+                              bill.total_installments +
+                              " installments received."}
+                        </p>
+                        <Link href="/payments">Payment history</Link>
+                      </>
+                    ) : overview && bill ? (
                       <>
                         <h3>{money(bill.due_now)} due now</h3>
                         <p>
@@ -587,9 +609,11 @@ export function Portal({
                         Review due dates, payments and outstanding balances.
                       </p>
                     )}
-                    <Link href={"/installments#" + p.id}>
-                      {bill?.due_now ? "Review and pay" : "View installments"}
-                    </Link>
+                    {(!overview || bill?.outstanding !== 0) && (
+                      <Link href={"/installments#" + p.id}>
+                        {bill?.due_now ? "Review and pay" : "View installments"}
+                      </Link>
+                    )}
                   </div>
                 </div>
               );
@@ -599,7 +623,7 @@ export function Portal({
         {!overview &&
           ["claims", "installments", "payments"].includes(page) &&
           !errors.length &&
-          !Object.keys(data).length && <p role="status">Loading records…</p>}
+          !Object.keys(data).length && <Loader label="Loading records…" />}
         {(overview || page === "claims") && claims && (
           <article>
             <h3>Claims</h3>
@@ -759,7 +783,7 @@ export function Portal({
                 }
               }}
             >
-              {busy ? "Submitting…" : "Open ticket"}
+              {busy ? <Loader compact label="Submitting…" /> : "Open ticket"}
             </button>
             <p role="alert">{error}</p>
             <h3>Ticket history</h3>

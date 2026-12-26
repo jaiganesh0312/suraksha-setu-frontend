@@ -139,7 +139,6 @@ main {
 }
 .intro {
   text-align: center;
-  animation: arrive 0.55s ease-out;
 }
 .bridge {
   display: block;
@@ -242,15 +241,6 @@ textarea {
 .suggestions svg:first-child {
   width: 20px;
   height: 20px;
-}
-.suggestions svg:last-child {
-  margin-left: auto;
-  opacity: 0.55;
-  transition: transform 0.2s;
-}
-.suggestions button:hover svg:last-child {
-  transform: translate(3px, -3px);
-  opacity: 1;
 }
 footer {
   height: 65px;
@@ -386,7 +376,7 @@ summary {
   font-size: 14px;
 }
 .turn {
-  animation: arrive 0.3s;
+  animation: arrive 0.24s ease-out;
   white-space: pre-wrap;
   line-height: 1.6;
   margin: 26px 0;
@@ -409,14 +399,6 @@ summary {
 .conversation .composer {
   position: sticky;
   bottom: 12px;
-}
-.waiting {
-  animation: pulse 0.8s infinite alternate;
-}
-@keyframes pulse {
-  to {
-    opacity: 0.45;
-  }
 }
 @keyframes arrive {
   from {
@@ -479,9 +461,6 @@ summary {
     font-size: 13px;
     padding: 15px 0;
   }
-  .suggestions svg:last-child {
-    display: none;
-  }
   .composer {
     padding: 16px;
     border-radius: 18px;
@@ -506,9 +485,6 @@ summary {
 }
 .palette-trigger {
   gap: 5px;
-}
-.palette-trigger svg:last-child {
-  width: 14px;
 }
 #palettes {
   position: absolute;
@@ -821,7 +797,6 @@ footer {
 .access form {
   padding: 24px 0 24px 15%;
   border-left: 1px solid var(--rule);
-  animation: arrive 0.22s ease-out;
 }
 .access form p {
   margin: 14px 0;
@@ -890,24 +865,6 @@ footer {
   color: var(--paper);
   position: relative;
   isolation: isolate;
-}
-.cover section:after {
-  content: "";
-  position: absolute;
-  right: -95px;
-  top: -80px;
-  width: 240px;
-  height: 280px;
-  border-radius: 50%;
-  background: repeating-radial-gradient(
-    ellipse,
-    transparent 0 7px,
-    currentColor 8px,
-    transparent 9px
-  );
-  opacity: 0.16;
-  transform: rotate(25deg);
-  z-index: -1;
 }
 .cover h2 {
   margin: 14px 0 25px;
@@ -1239,8 +1196,7 @@ tr:hover {
   }
 }
 @media (max-width: 390px) {
-  .brand svg,
-  .palette-trigger svg:last-child {
+  .brand svg {
     display: none;
   }
   .actions {
@@ -1315,4 +1271,243 @@ tr:hover {
 }
 .access button:disabled {
   opacity: 0.55;
+}
+html {
+  scrollbar-gutter: stable;
+}
+header nav a {
+  position: relative;
+  white-space: nowrap;
+  text-decoration: none;
+  font-weight: 500;
+  padding: 10px 0;
+}
+header nav a[aria-current],
+header nav a:hover {
+  text-decoration: none;
+  font-weight: 500;
+}
+header nav a:after {
+  content: "";
+  position: absolute;
+  inset: auto 0 1px;
+  height: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.23s ease;
+}
+header nav a[aria-current]:after,
+header nav a:hover:after {
+  transform: scaleX(1);
+}
+.palette-trigger {
+  padding: 10px;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.palette-trigger:hover {
+  background: var(--wash);
+}
+.actions {
+  gap: 14px;
+}
+.account-trigger {
+  padding: 3px;
+  gap: 6px;
+  border-radius: 24px;
+}
+.account-trigger span,
+.account-loading {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ink);
+  color: white;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  font-weight: 600;
+}
+.account-loading {
+  background: var(--wash);
+  margin-right: 24px;
+}
+.account-trigger svg {
+  width: 15px;
+  transition: transform 0.16s;
+}
+.account-trigger[data-state="open"] svg {
+  transform: rotate(180deg);
+}
+.account-popover {
+  z-index: 40;
+  background: white;
+  color: var(--ink);
+  border-radius: 10px;
+  box-shadow:
+    0 8px 28px #141b2d1a,
+    0 0 0 1px #141b2d18;
+  padding: 6px;
+  width: min(280px, calc(100vw - 24px));
+  overflow: auto;
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  font-size: 14px;
+}
+.account-popover [data-slot="dropdown-menu-label"] {
+  display: grid;
+  gap: 5px;
+  padding: 13px;
+  overflow-wrap: anywhere;
+}
+.account-popover strong {
+  font-size: 16px;
+}
+.account-popover span {
+  opacity: 0.72;
+}
+.account-popover [role="separator"] {
+  height: 1px;
+  background: #141b2d1c;
+  margin: 5px 0;
+}
+.account-popover [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  padding: 12px;
+  gap: 12px;
+  cursor: pointer;
+  border-radius: 5px;
+  outline: none;
+  text-decoration: none;
+}
+.account-popover [data-highlighted] {
+  background: color-mix(in srgb, var(--ink) 7%, white);
+}
+.account-popover[data-state="open"],
+.verification {
+  animation: arrive 0.2s ease-out;
+}
+.app > main {
+  animation: page-enter 0.32s cubic-bezier(0.2, 0.7, 0.25, 1);
+}
+.workspace .side {
+  animation: none;
+}
+.app > main.workspace {
+  animation: none;
+}
+.workspace > section {
+  animation: page-enter 0.3s cubic-bezier(0.2, 0.7, 0.25, 1);
+}
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.suggestions button {
+  justify-content: flex-start;
+}
+.suggestions button:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+footer a {
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .actions {
+    gap: 8px;
+  }
+  .palette-trigger {
+    padding: 8px 4px;
+  }
+  .account-trigger span {
+    width: 34px;
+    height: 34px;
+  }
+  .workspace .side[data-open="true"] {
+    animation: arrive 0.18s ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  header nav a:after {
+    transition: none;
+  }
+}
+
+.setu-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 36px 0;
+  font-size: 14px;
+  color: var(--muted);
+  animation: loader-show 0.15s 0.16s both;
+}
+.setu-loader svg {
+  width: 76px;
+  color: var(--ink);
+}
+.setu-loader.compact {
+  display: inline-flex;
+  flex-direction: row;
+  padding: 0;
+  color: inherit;
+  animation: none;
+}
+.setu-loader.compact svg {
+  width: 29px;
+  color: inherit;
+  height: 17px;
+}
+.span-trace {
+  stroke-dasharray: 1;
+  animation: build-span 1.85s ease-in-out infinite;
+}
+.span-trace.return {
+  animation-delay: 0.19s;
+}
+.loader-sun {
+  animation: sunrise 1.85s ease-in-out infinite;
+}
+@keyframes loader-show {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes build-span {
+  0% {
+    stroke-dashoffset: 1;
+  }
+  45%,
+  62% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -1;
+  }
+}
+@keyframes sunrise {
+  0%,
+  100% {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+  42%,
+  62% {
+    transform: translateY(0);
+    opacity: 1;
+  }
 }

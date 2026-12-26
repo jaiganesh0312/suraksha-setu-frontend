@@ -1,4 +1,5 @@
 import "./globals.css";
+import Shell from "./Shell";
 export const metadata = {
   title: "SurakshaSetu · Health insurance",
   description:
@@ -7,7 +8,9 @@ export const metadata = {
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en-IN">
-      <body>{children}</body>
+      <body>
+        <Shell>{children}</Shell>
+      </body>
     </html>
   );
 }

@@ -1,29 +1,25 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
-  ArrowUpRight,
   Check,
   ChevronDown,
   Columns2,
   CreditCard,
   FileHeart,
-  Headphones,
   Layers,
-  LockKeyhole,
-  Palette,
   ShieldCheck,
   SquarePen,
   X,
 } from "lucide-react";
+import Loader from "./Loader";
 import Bridge from "./Bridge";
-import { Portal, Access, Landing, Member } from "./Portal";
+import { Portal, Access, Landing } from "./Portal";
 import { Plans } from "./Account";
-import Link from "next/link";
+import { useSession } from "./Shell";
 import { useRouter } from "next/navigation";
 import { Expired, request } from "./api";
 
-const themes = ["Evergreen", "Sandstone", "Forest", "Porcelain", "Graphite"];
 const questions = [
   [
     Columns2,
@@ -49,7 +45,7 @@ type Answer = {
   ticket?: { id: string; status: string; summary: string };
 };
 type Turn = { message: string; result?: Answer; error?: string };
-type Panel = "Plans" | "Account" | "Support" | "Login" | "Plan filter";
+type Panel = "Plan filter";
 function Reply({
   result: r,
   login,
@@ -98,20 +94,9 @@ function Reply({
 
 export default function Site({ page }: { page: string }) {
   const router = useRouter();
-  const [profile, setProfile] = useState<Member | null>();
-  const [failure, fail] = useState("");
-  useEffect(() => {
-    request("me/profile", "session")
-      .then(setProfile)
-      .catch((e) => {
-        if (e instanceof Expired) setProfile(null);
-        else fail(e.message);
-      });
-  }, []);
+  const { profile, failure } = useSession();
   const token = profile ? "session" : "";
-  const [preview, setPreview] = useState<number | null>(null);
-  const [theme, setTheme] = useState(3),
-    [panel, show] = useState<Panel | null>(null);
+  const [panel, show] = useState<Panel | null>(null);
   const [draft, write] = useState(""),
     [plan, select] = useState("All plans");
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -120,20 +105,9 @@ export default function Site({ page }: { page: string }) {
   const session = useRef(0);
   const busy =
     turns.length > 0 && !turns.at(-1)?.result && !turns.at(-1)?.error;
-  const logout = useCallback(() => {
-    session.current++;
-    void request("auth/logout", "session", {}).finally(() =>
-      location.replace("/login"),
-    );
-    setTurns([]);
-    write("");
-    show(null);
-  }, []);
   useEffect(() => {
     const query = new URLSearchParams(location.search).get("q");
     if (query) requestAnimationFrame(() => write(query.slice(0, 980)));
-    const stored = themes.indexOf(localStorage.getItem("palette") || "");
-    if (stored >= 0) requestAnimationFrame(() => setTheme(stored));
   }, []);
   useEffect(() => {
     if (panel) dialog.current?.showModal();
@@ -154,7 +128,7 @@ export default function Site({ page }: { page: string }) {
     } catch (e) {
       if (id !== session.current) return;
       if (e instanceof Expired) {
-        logout();
+        location.replace("/login");
 
         return;
       }
@@ -164,96 +138,7 @@ export default function Site({ page }: { page: string }) {
   const login = () => router.push(token ? "/dashboard" : "/login");
   const active = turns.length > 0;
   return (
-    <div className="app" data-theme={preview ?? theme}>
-      <header>
-        <Link href="/" className="brand">
-          <svg
-            viewBox="0 0 44 36"
-            width="40"
-            fill="none"
-            stroke="var(--accent)"
-            strokeWidth="4"
-          >
-            <path d="M2 29Q22 -15 42 29M9 31Q22 1 35 31M16 33Q22 18 28 33" />
-          </svg>
-          SurakshaSetu
-        </Link>
-        <nav>
-          {[
-            ["home", "Home"],
-            ["plans", "Plans"],
-            ["chat", "Ask Setu"],
-            ["dashboard", "Dashboard"],
-          ].map(([id, title]) => (
-            <Link
-              key={id}
-              aria-current={page === id ? "page" : undefined}
-              href={id === "home" ? "/" : "/" + id}
-            >
-              {title}
-            </Link>
-          ))}
-        </nav>
-        <div className="actions">
-          <button
-            className="palette-trigger"
-            popoverTarget="palettes"
-            aria-label={`Palette ${theme + 1}, ${themes[theme]}`}
-          >
-            <Palette />
-            <span>Palette</span>
-            {theme + 1}
-            <ChevronDown />
-          </button>
-          <div
-            id="palettes"
-            popover="auto"
-            onToggle={(e) => {
-              if (e.currentTarget.matches(":not(:popover-open)"))
-                setPreview(null);
-            }}
-          >
-            {themes.map((name, i) => (
-              <button
-                key={name}
-                className="option"
-                data-theme={i}
-                aria-pressed={theme === i}
-                onPointerEnter={(e) => {
-                  if (e.pointerType === "mouse") setPreview(i);
-                }}
-                onPointerLeave={() => setPreview(null)}
-                onFocus={(e) => {
-                  if (e.currentTarget.matches(":focus-visible")) setPreview(i);
-                }}
-                onBlur={() => setPreview(null)}
-                onClick={(e) => {
-                  setTheme(i);
-                  setPreview(null);
-                  e.currentTarget.parentElement?.hidePopover();
-                  localStorage.setItem("palette", name);
-                }}
-              >
-                <i />
-                {i + 1} · {name}
-                {theme === i && <Check />}
-              </button>
-            ))}
-          </div>
-          {token ? (
-            <button className="primary" onClick={logout}>
-              Sign out
-            </button>
-          ) : (
-            <>
-              <Link href="/login">Sign in</Link>
-              <Link className="primary" href="/register">
-                Register
-              </Link>
-            </>
-          )}
-        </div>
-      </header>
+    <>
       {page === "home" ? (
         <Landing signed={!!token} />
       ) : page === "plans" ? (
@@ -309,7 +194,7 @@ export default function Site({ page }: { page: string }) {
                         </button>
                       </p>
                     ) : (
-                      <p className="waiting">Checking…</p>
+                      <Loader compact label="Checking…" />
                     )}
                   </section>
                 ))}
@@ -379,23 +264,12 @@ export default function Site({ page }: { page: string }) {
                 >
                   <Icon />
                   {title}
-                  <ArrowUpRight size={16} />
                 </button>
               ))}
             </div>
           )}
         </main>
       )}
-      <footer>
-        <span>
-          <LockKeyhole />
-          Demo only · Use fictional data
-        </span>
-        <button onClick={() => router.push("/support")}>
-          <Headphones />
-          Support
-        </button>
-      </footer>
       <dialog
         ref={dialog}
         aria-label={panel || "Options"}
@@ -435,6 +309,6 @@ export default function Site({ page }: { page: string }) {
           )}
         </div>
       </dialog>
-    </div>
+    </>
   );
 }
