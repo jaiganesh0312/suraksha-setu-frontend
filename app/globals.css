@@ -1264,3 +1264,55 @@ tr:hover {
     animation: none;
   }
 }
+.access .otp-control {
+  width: 100%;
+  margin: 12px 0;
+}
+.access [data-slot="input-otp"] {
+  margin: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+}
+.access [data-slot="input-otp-group"] {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(5px, 1vw, 10px);
+  width: 100%;
+}
+.access [data-slot="input-otp-slot"] {
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  height: 56px;
+  background: white;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.access [data-slot="input-otp-slot"][data-active="true"] {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--line);
+}
+.otp-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.access [data-variant="outline"] {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 9px 12px;
+  background: white;
+}
+.access [data-variant="link"] {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.access button:disabled {
+  opacity: 0.55;
+}

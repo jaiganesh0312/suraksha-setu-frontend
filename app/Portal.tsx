@@ -1,4 +1,12 @@
 import { useEffect, useState } from "react";
+import {
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSlot,
+} from "@/components/ui/input-otp";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { REGEXP_ONLY_DIGITS } from "input-otp";
 import Link from "next/link";
 import {
   CalendarDays,
@@ -70,7 +78,9 @@ export function Landing({ signed }: { signed: boolean }) {
 }
 export function Access({ register }: { register: boolean }) {
   const [sent, setSent] = useState(false),
-    [phone, setPhone] = useState(""),
+    [email, setEmail] = useState(""),
+    [demo, setDemo] = useState(""),
+    [notice, setNotice] = useState(""),
     [name, setName] = useState(""),
     [code, setCode] = useState(""),
     [busy, setBusy] = useState(false),
@@ -78,15 +88,17 @@ export function Access({ register }: { register: boolean }) {
   async function submit(resend = false) {
     setBusy(true);
     setError("");
+    setNotice("");
     try {
       if (!sent || resend) {
-        await request("auth/otp", "", { phone });
+        const result = await request("auth/email/otp", "", { email });
+        setDemo(result.demo_code || "");
         setSent(true);
         setCode("");
-        if (resend) setError("New code requested.");
+        if (resend && !result.demo_code) setNotice("A new code has been sent.");
       } else {
-        await request("auth/access", "", {
-          phone,
+        await request("auth/email/access", "", {
+          email,
           name,
           code,
           mode: register ? "register" : "login",
@@ -127,7 +139,7 @@ export function Access({ register }: { register: boolean }) {
         </small>
         <h2>
           {sent
-            ? "Verify your number"
+            ? "Verify your email"
             : register
               ? "Create your account"
               : "Welcome back"}
@@ -135,14 +147,14 @@ export function Access({ register }: { register: boolean }) {
         <p>
           {sent
             ? "Use the six-digit code for " +
-              phone +
-              " from the local mock inbox within five minutes."
-            : "Use a fictional ten-digit number beginning with 000."}
+              email +
+              ". It expires in five minutes."
+            : "Use your email for a one-time code, or try user4@example.com for a demo."}
         </p>
-        {register && (
+        {register && !sent && (
           <label>
             Full name
-            <input
+            <Input
               required
               maxLength={80}
               pattern=".*\S.*"
@@ -153,42 +165,85 @@ export function Access({ register }: { register: boolean }) {
         )}
         {sent ? (
           <>
-            <label>
-              One-time code
-              <input
-                required
-                autoFocus
-                maxLength={6}
-                autoComplete="one-time-code"
-                pattern="[0-9]{6}"
-                inputMode="numeric"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-              />
-            </label>
-            <button type="button" disabled={busy} onClick={() => submit(true)}>
-              Resend code
-            </button>{" "}
-            ·{" "}
-            <button type="button" onClick={() => setSent(false)}>
-              Change number
-            </button>
+            <label htmlFor="code">One-time code</label>
+            <InputOTP
+              id="code"
+              autoFocus
+              required
+              maxLength={6}
+              pattern={REGEXP_ONLY_DIGITS}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={code}
+              onChange={setCode}
+              containerClassName="otp-control"
+              pasteTransformer={(text) => text.replace(/[^0-9]/g, "")}
+            >
+              <InputOTPGroup>
+                {Array.from({ length: 6 }, (_, i) => (
+                  <InputOTPSlot key={i} index={i} />
+                ))}
+              </InputOTPGroup>
+            </InputOTP>
+            <div className="otp-actions">
+              {demo ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setCode(demo);
+                    setError("");
+                  }}
+                >
+                  Use demo code {demo}
+                </Button>
+              ) : (
+                <Button
+                  variant="link"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => submit(true)}
+                >
+                  Resend code
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="link"
+                disabled={busy}
+                onClick={() => {
+                  setSent(false);
+                  setCode("");
+                  setError("");
+                  setNotice("");
+                }}
+              >
+                Change email
+              </Button>
+            </div>
           </>
         ) : (
           <label>
-            Phone number
-            <input
+            Email address
+            <Input
+              type="email"
               required
-              placeholder="0000000004"
-              inputMode="numeric"
-              pattern="000[0-9]{7}"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
+              maxLength={254}
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
             />
           </label>
         )}
+        {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>
+        <Button
+          type="submit"
+          className="primary"
+          disabled={busy || (sent && code.length !== 6)}
+        >
           {busy
             ? "Please wait…"
             : sent
@@ -196,16 +251,22 @@ export function Access({ register }: { register: boolean }) {
                 ? "Verify and register"
                 : "Verify and sign in"
               : "Request code"}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="link"
           type="button"
           onClick={(e) => {
-            if (e.currentTarget.form?.reportValidity()) setSent(true);
+            if (e.currentTarget.form?.reportValidity()) {
+              setDemo("");
+              setSent(true);
+              setError("");
+            }
           }}
-          hidden={sent}
+          disabled={busy}
+          hidden={sent || email.trim().toLowerCase().endsWith("@example.com")}
         >
           Already have a code?
-        </button>
+        </Button>
         <p>
           <Link href={register ? "/login" : "/register"}>
             {register ? "Already registered? Sign in" : "New here? Register"}
@@ -247,7 +308,7 @@ type Ticket = {
   created_at: string;
 };
 export type Member = {
-  member: { name: string; phone: string; city: string; email: string };
+  member: { name: string; phone: string | null; city: string; email: string };
   tickets: Ticket[];
 };
 type Records = {
@@ -659,8 +720,8 @@ export function Portal({
             </dl>
             <h3>Account access</h3>
             <p>
-              Sign in with a one-time code sent to your mock inbox. Sessions
-              expire after one hour.
+              Sign in with a one-time email code. Demo addresses use a fixed
+              code. Sessions expire after one hour.
             </p>
             <Link href="/support">Contact support</Link>
           </article>

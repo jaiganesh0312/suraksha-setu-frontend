@@ -6,7 +6,13 @@ async function proxy(
   const route = (await params).path.join("/");
   const post = req.method === "POST";
   const allowed = post
-    ? ["auth/otp", "auth/access", "auth/logout", "chat", "me/checkout"]
+    ? [
+        "auth/email/otp",
+        "auth/email/access",
+        "auth/logout",
+        "chat",
+        "me/checkout",
+      ]
     : [
         "me/profile",
         "me/policy",
@@ -36,7 +42,7 @@ async function proxy(
     },
   ).catch(() => null);
   const data = await response?.json().catch(() => null);
-  const access = route === "auth/access" && data?.access_token;
+  const access = route === "auth/email/access" && data?.access_token;
   const result = NextResponse.json(
     access
       ? { ok: true }
