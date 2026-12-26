@@ -1,0 +1,64 @@
+import { NextRequest, NextResponse } from "next/server";
+async function proxy(
+  req: NextRequest,
+  { params }: { params: Promise<{ path: string[] }> },
+) {
+  const route = (await params).path.join("/");
+  const post = req.method === "POST";
+  const allowed = post
+    ? ["auth/otp", "auth/access", "auth/logout", "chat", "me/checkout"]
+    : [
+        "me/profile",
+        "me/policy",
+        "me/claims",
+        "me/payments/history",
+        "me/payments/summary",
+      ];
+  if (!allowed.includes(route)) return new Response(null, { status: 404 });
+  if (
+    post &&
+    (req.headers.get("content-type") !== "application/json" ||
+      req.headers.get("sec-fetch-site") === "cross-site")
+  )
+    return new Response(null, { status: 403 });
+  const key = req.cookies.get("setu")?.value;
+  const response = await fetch(
+    (process.env.SURAKSHA_API_URL || "http://127.0.0.1:8000") + "/" + route,
+    {
+      method: req.method,
+      headers: {
+        "Content-Type": "application/json",
+        ...(key ? { Authorization: "Bearer " + key } : {}),
+      },
+      body: post ? await req.text() : undefined,
+      cache: "no-store",
+      redirect: "error",
+    },
+  ).catch(() => null);
+  const data = await response?.json().catch(() => null);
+  const access = route === "auth/access" && data?.access_token;
+  const result = NextResponse.json(
+    access
+      ? { ok: true }
+      : data || { detail: "Service unavailable. Please try again." },
+    {
+      status: response?.status || 503,
+      headers: { "Cache-Control": "private, no-store" },
+    },
+  );
+  if (access)
+    result.cookies.set("setu", access, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: req.nextUrl.protocol === "https:",
+      path: "/",
+      maxAge: data.expires_in,
+    });
+  else if (
+    route === "auth/logout" ||
+    (response?.status === 401 && route.startsWith("me/"))
+  )
+    result.cookies.delete("setu");
+  return result;
+}
+export { proxy as GET, proxy as POST };

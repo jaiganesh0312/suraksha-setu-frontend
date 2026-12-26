@@ -5,7 +5,6 @@ export async function request(path: string, token = "", body?: object) {
     cache: "no-store",
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: "Bearer " + token } : {}),
     },
     body: JSON.stringify(body),
   }).catch(() => {

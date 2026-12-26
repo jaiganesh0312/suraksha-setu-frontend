@@ -1,0 +1,719 @@
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  CalendarDays,
+  FileHeart,
+  Headphones,
+  LayoutDashboard,
+  Receipt,
+  ShieldCheck,
+  UserRound,
+  ChevronDown,
+} from "lucide-react";
+import Bridge from "./Bridge";
+import { request, money, Expired } from "./api";
+import plans from "./plans.json";
+
+export function Landing({ signed }: { signed: boolean }) {
+  return (
+    <main className="wide landing">
+      <section className="hero">
+        <div>
+          <small>Health insurance for one adult</small>
+          <h1>
+            What does your
+            <br />
+            <em>plan cover?</em>
+          </h1>
+          <p>
+            Compare room rent limits, waiting periods and your share of a
+            hospital bill across three Setu plans.
+          </p>
+          <Link className="primary" href={signed ? "/dashboard" : "/plans"}>
+            {signed ? "View my dashboard" : "Compare plans"}
+          </Link>
+          <Link href="/chat">Ask about coverage</Link>
+        </div>
+        <div className="vista">
+          <Bridge />
+        </div>
+      </section>
+      <div className="heading">
+        <h2>Choose your cover</h2>
+        <Link href="/plans">Check your premium</Link>
+      </div>
+      <div className="directory">
+        {plans.map((p) => (
+          <Link key={p.id} href={"/plans#" + p.id}>
+            <h3>{p.name}</h3>
+            <span>
+              Entry age
+              <b>
+                {p.min_age}–{p.max_age}
+              </b>
+            </span>
+            <span>
+              Annual cover<b>{money(p.si)}</b>
+            </span>
+            <span>
+              Base premium<b>{money(p.base)} / year</b>
+            </span>
+            <span aria-hidden>→</span>
+          </Link>
+        ))}
+      </div>
+      <p className="source">
+        Setu Basic, Family and Senior · Policy wordings v1.0 §§2–3
+      </p>
+    </main>
+  );
+}
+export function Access({ register }: { register: boolean }) {
+  const [sent, setSent] = useState(false),
+    [phone, setPhone] = useState(""),
+    [name, setName] = useState(""),
+    [code, setCode] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function submit(resend = false) {
+    setBusy(true);
+    setError("");
+    try {
+      if (!sent || resend) {
+        await request("auth/otp", "", { phone });
+        setSent(true);
+        setCode("");
+        if (resend) setError("New code requested.");
+      } else {
+        await request("auth/access", "", {
+          phone,
+          name,
+          code,
+          mode: register ? "register" : "login",
+        });
+        location.replace("/dashboard");
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="access">
+      <section>
+        <small>SurakshaSetu / Member access</small>
+        <h2>
+          Your policy,
+          <br />
+          <em>from cover to claim.</em>
+        </h2>
+        <Bridge />
+        <p>
+          Review your benefits, see when your next payment is due and track
+          claims from your dashboard.
+        </p>
+      </section>
+      <form
+        key={sent ? "code" : "details"}
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <small>
+          Step {sent ? "2" : "1"} of 2 ·{" "}
+          {sent ? "Verification" : "Your details"}
+        </small>
+        <h2>
+          {sent
+            ? "Verify your number"
+            : register
+              ? "Create your account"
+              : "Welcome back"}
+        </h2>
+        <p>
+          {sent
+            ? "Use the six-digit code for " +
+              phone +
+              " from the local mock inbox within five minutes."
+            : "Use a fictional ten-digit number beginning with 000."}
+        </p>
+        {register && (
+          <label>
+            Full name
+            <input
+              required
+              maxLength={80}
+              pattern=".*\S.*"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+        )}
+        {sent ? (
+          <>
+            <label>
+              One-time code
+              <input
+                required
+                autoFocus
+                maxLength={6}
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                inputMode="numeric"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+              />
+            </label>
+            <button type="button" disabled={busy} onClick={() => submit(true)}>
+              Resend code
+            </button>{" "}
+            ·{" "}
+            <button type="button" onClick={() => setSent(false)}>
+              Change number
+            </button>
+          </>
+        ) : (
+          <label>
+            Phone number
+            <input
+              required
+              placeholder="0000000004"
+              inputMode="numeric"
+              pattern="000[0-9]{7}"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+          </label>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <button className="primary" disabled={busy}>
+          {busy
+            ? "Please wait…"
+            : sent
+              ? register
+                ? "Verify and register"
+                : "Verify and sign in"
+              : "Request code"}
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            if (e.currentTarget.form?.reportValidity()) setSent(true);
+          }}
+          hidden={sent}
+        >
+          Already have a code?
+        </button>
+        <p>
+          <Link href={register ? "/login" : "/register"}>
+            {register ? "Already registered? Sign in" : "New here? Register"}
+          </Link>
+        </p>
+      </form>
+    </main>
+  );
+}
+export function Pay({ order, amount }: { order: object; amount: number }) {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  return (
+    <div>
+      <button
+        className="primary"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            const { url } = await request("me/checkout", "session", order);
+            location.assign(url);
+          } catch (e) {
+            setError((e as Error).message);
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? "Opening…" : "Pay " + money(amount) + " · Razorpay test"}
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+type Ticket = {
+  id: string;
+  summary: string;
+  status: string;
+  created_at: string;
+};
+export type Member = {
+  member: { name: string; phone: string; city: string; email: string };
+  tickets: Ticket[];
+};
+type Records = {
+  policies: {
+    id: string;
+    plan_name: string;
+    status: string;
+    start_date: string;
+    end_date: string;
+    sum_insured: number;
+    premium: number;
+    frequency: string;
+    wording_version: string;
+  }[];
+  claims: {
+    id: string;
+    policy_id: string;
+    billed: number;
+    approved: number | null;
+    status: string;
+    admitted_on: string;
+    note: string;
+  }[];
+  payments: {
+    id: string;
+    policy_id: string;
+    amount: number;
+    status: string;
+    paid_on: string;
+    installment_no: number;
+  }[];
+  summaries: {
+    policy_id: string;
+    paid_installments: number;
+    total_installments: number;
+    remaining_installments: number;
+    outstanding: number;
+    due_now: number;
+    overdue: number;
+    next_due_date: string;
+    next_amount: number;
+    installments: {
+      number: number;
+      due_date: string;
+      amount: number;
+      paid: number;
+      balance: number;
+      status: string;
+      overdue: boolean;
+    }[];
+  }[];
+};
+const sections = [
+  ["dashboard", "Overview", LayoutDashboard],
+  ["policies", "Policies", ShieldCheck],
+  ["claims", "Claims", FileHeart],
+  ["installments", "Installments", CalendarDays],
+  ["payments", "Payments", Receipt],
+  ["support", "Support", Headphones],
+  ["profile", "Profile", UserRound],
+] as const;
+function date(day: string) {
+  return day
+    ? new Date(day.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : "—";
+}
+function Table({
+  columns,
+  rows,
+}: {
+  columns: string[];
+  rows: (string | number)[][];
+}) {
+  return rows.length ? (
+    <div className="scroll">
+      <table>
+        <thead>
+          <tr>
+            {columns.map((c) => (
+              <th key={c}>{c}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={i}>
+              {row.map((v, j) => (
+                <td key={j} data-label={columns[j]}>
+                  {columns[j] === "Status" ? (
+                    <strong className="status">{v}</strong>
+                  ) : (
+                    v
+                  )}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <p>
+      No{" "}
+      {columns.includes("Claim")
+        ? "claims on file"
+        : columns.includes("Topic")
+          ? "support requests yet"
+          : "payment records yet"}
+      .
+    </p>
+  );
+}
+export function Portal({
+  page,
+  profile,
+  failure,
+}: {
+  page: string;
+  profile?: Member | null;
+  failure: string;
+}) {
+  const [data, setData] = useState<Partial<Records>>({}),
+    [errors, setErrors] = useState<string[]>([]),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const [topic, setTopic] = useState("claim");
+  const [menu, toggle] = useState(false);
+  const overview = page === "dashboard";
+  useEffect(() => {
+    if (profile === null) {
+      location.replace("/login");
+      return;
+    }
+    if (!profile) return;
+    let active = true;
+    for (const [id, path] of Object.entries({
+      policies: "policy",
+      claims: "claims",
+      installments: "payments/summary",
+      payments: "payments/history",
+    })) {
+      if (!overview && page !== id) continue;
+      request("me/" + path, "session")
+        .then((r) => {
+          if (active) setData((d) => ({ ...d, ...r }));
+        })
+        .catch((e) => {
+          if (!active) return;
+          if (e instanceof Expired) location.replace("/login");
+          else setErrors((old) => [...old, id]);
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [page, profile, overview]);
+  if (!profile)
+    return (
+      <main>
+        {failure || "Checking your session…"}{" "}
+        {failure && <button onClick={() => location.reload()}>Retry</button>}
+      </main>
+    );
+  const { member, tickets } = profile;
+  const { policies, claims, summaries, payments } = data;
+  return (
+    <main className="wide workspace">
+      <aside>
+        <button
+          className="menu"
+          aria-expanded={menu}
+          onClick={() => toggle(!menu)}
+        >
+          Member menu <ChevronDown />
+        </button>
+        <div className="side" data-open={menu}>
+          <small>Member area</small>
+          {sections.map(([id, label, Icon]) => (
+            <Link
+              key={id}
+              aria-current={id === page ? "page" : undefined}
+              href={"/" + id}
+            >
+              <Icon />
+              {label}
+            </Link>
+          ))}
+        </div>
+      </aside>
+      <section>
+        <div className="heading">
+          <h2>
+            {overview
+              ? "Welcome" +
+                (member.name ? ", " + member.name.split(" ")[0] : "")
+              : sections.find(([id]) => id === page)?.[1]}
+          </h2>
+          <Link href="/chat">Ask Setu</Link>
+        </div>
+        {errors.length > 0 && (
+          <p role="alert">
+            Couldn’t load {errors.join(", ")}.{" "}
+            <button onClick={() => location.reload()}>Retry</button>
+          </p>
+        )}
+        {(overview || page === "policies") && (
+          <>
+            {!policies && !errors.includes("policies") && (
+              <p role="status">Loading policies…</p>
+            )}
+            {policies?.length === 0 && (
+              <article>
+                <h3>Find your first policy</h3>
+                <p>
+                  Check entry ages and compare annual premiums for all three
+                  plans.
+                </p>
+                <Link className="primary" href="/plans">
+                  Compare plans
+                </Link>
+              </article>
+            )}
+            {policies?.map((p) => {
+              const bill = summaries?.find((s) => s.policy_id === p.id);
+              return (
+                <div className="cover" key={p.id}>
+                  <section>
+                    <small>
+                      {p.id} · {p.status}
+                    </small>
+                    <h2>{p.plan_name}</h2>
+                    <div className="facts">
+                      <span>
+                        Sum insured<b>{money(p.sum_insured)}</b>
+                      </span>
+                      <span>
+                        Annual premium<b>{money(p.premium)}</b>
+                      </span>
+                    </div>
+                    <p>
+                      {date(p.start_date)} – {date(p.end_date)} · v
+                      {p.wording_version}
+                    </p>
+                  </section>
+                  <div>
+                    <small>{p.frequency.replace("_", " ")} billing</small>
+                    {overview && bill ? (
+                      <>
+                        <h3>{money(bill.due_now)} due now</h3>
+                        <p>
+                          {bill.overdue
+                            ? money(bill.overdue) + " overdue"
+                            : bill.next_due_date
+                              ? "Next · " +
+                                money(bill.next_amount) +
+                                " on " +
+                                date(bill.next_due_date)
+                              : money(bill.outstanding) + " outstanding"}
+                        </p>
+                        <progress
+                          aria-label="Installments paid"
+                          value={bill.paid_installments}
+                          max={bill.total_installments}
+                        />
+                        <p>
+                          {bill.paid_installments} of {bill.total_installments}{" "}
+                          installments paid
+                        </p>
+                      </>
+                    ) : (
+                      <p>
+                        Review due dates, payments and outstanding balances.
+                      </p>
+                    )}
+                    <Link href={"/installments#" + p.id}>
+                      {bill?.due_now ? "Review and pay" : "View installments"}
+                    </Link>
+                  </div>
+                </div>
+              );
+            })}
+          </>
+        )}
+        {!overview &&
+          ["claims", "installments", "payments"].includes(page) &&
+          !errors.length &&
+          !Object.keys(data).length && <p role="status">Loading records…</p>}
+        {(overview || page === "claims") && claims && (
+          <article>
+            <h3>Claims</h3>
+            <Table
+              columns={[
+                "Claim",
+                "Policy",
+                "Admission",
+                "Billed",
+                "Approved",
+                "Status",
+                "Note",
+              ]}
+              rows={claims.map((c) => [
+                c.id,
+                c.policy_id,
+                date(c.admitted_on),
+                money(c.billed),
+                c.approved == null ? "—" : money(c.approved),
+                c.status,
+                c.note || "—",
+              ])}
+            />
+          </article>
+        )}
+        {page === "installments" && summaries?.length === 0 && (
+          <p>No installments yet.</p>
+        )}
+        {page === "installments" &&
+          summaries?.map((s) => {
+            const next = s.installments.find((i) => i.balance > 0);
+            return (
+              <article id={s.policy_id} key={s.policy_id}>
+                <progress
+                  aria-label="Installments paid"
+                  max={s.total_installments}
+                  value={s.paid_installments}
+                />
+                <h3>
+                  {s.policy_id} · {s.paid_installments} of{" "}
+                  {s.total_installments} paid
+                </h3>
+                <p>
+                  {s.remaining_installments} remaining · {money(s.outstanding)}{" "}
+                  outstanding
+                </p>
+                <p>
+                  {money(s.due_now)} due now · {money(s.overdue)} overdue
+                </p>
+                {s.next_due_date && (
+                  <p>
+                    Next scheduled payment · {money(s.next_amount)} on{" "}
+                    {date(s.next_due_date)}
+                  </p>
+                )}
+                {next && (
+                  <Pay order={{ policy: s.policy_id }} amount={next.balance} />
+                )}
+                <Table
+                  columns={[
+                    "No.",
+                    "Due date",
+                    "Amount",
+                    "Paid",
+                    "Balance",
+                    "Status",
+                  ]}
+                  rows={s.installments.map((i) => [
+                    i.number,
+                    date(i.due_date),
+                    money(i.amount),
+                    money(i.paid),
+                    money(i.balance),
+                    i.overdue ? "Overdue" : i.status,
+                  ])}
+                />
+              </article>
+            );
+          })}
+        {(overview || page === "payments") && payments && (
+          <article>
+            <h3>Payment history</h3>
+            <Table
+              columns={[
+                "Date",
+                "Policy",
+                "Installment",
+                "Amount",
+                "Status",
+                "Reference",
+              ]}
+              rows={payments.map((p) => [
+                date(p.paid_on),
+                p.policy_id,
+                p.installment_no,
+                money(p.amount),
+                p.status,
+                p.id,
+              ])}
+            />
+          </article>
+        )}
+        {page === "profile" && (
+          <article>
+            <h3>Personal details</h3>
+            <dl>
+              {Object.entries({
+                "Full name": member.name,
+                Phone: member.phone,
+                Email: member.email,
+                City: member.city,
+              }).map(([key, value]) => (
+                <div key={key}>
+                  <dt>{key}</dt>
+                  <dd>{value || "Not provided"}</dd>
+                </div>
+              ))}
+            </dl>
+            <h3>Account access</h3>
+            <p>
+              Sign in with a one-time code sent to your mock inbox. Sessions
+              expire after one hour.
+            </p>
+            <Link href="/support">Contact support</Link>
+          </article>
+        )}
+        {page === "support" && (
+          <article>
+            <h3>Open a support ticket</h3>
+            <p>
+              Choose a topic. If you already have an open request for it, we’ll
+              show the existing ticket.
+            </p>
+            <label>
+              What do you need help with?
+              <select value={topic} onChange={(e) => setTopic(e.target.value)}>
+                <option value="claim">Claim status</option>
+                <option value="policy">Policy wording</option>
+                <option value="installment">Premium payments</option>
+              </select>
+            </label>
+            <button
+              disabled={busy}
+              className="primary"
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  const r = await request("chat", "session", {
+                    message: "Raise a ticket for my " + topic,
+                  });
+                  if (r.ticket) location.reload();
+                  else setError(r.answer);
+                } catch (e) {
+                  setError((e as Error).message);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              {busy ? "Submitting…" : "Open ticket"}
+            </button>
+            <p role="alert">{error}</p>
+            <h3>Ticket history</h3>
+            <Table
+              columns={["Reference", "Opened", "Topic", "Status"]}
+              rows={tickets.map((t) => [
+                t.id,
+                date(t.created_at),
+                t.summary,
+                t.status,
+              ])}
+            />
+          </article>
+        )}
+      </section>
+    </main>
+  );
+}
