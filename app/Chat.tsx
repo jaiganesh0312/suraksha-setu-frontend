@@ -74,6 +74,15 @@ const topics: Record<string, string> = {
 
 function questionContext(draft: string, plan: string, turns: Turn[]) {
   const question = draft.trim();
+  const last = turns.at(-1)?.result;
+  if (
+    last?.path === "quote_age" &&
+    /^(?:(?:i am|i['’]?m|my age is|age) )?\d{1,3}(?: years?(?: old)?| yrs?)?[!.]?$/i.test(
+      question,
+    )
+  ) {
+    return { benefit_context: "lowest premium" };
+  }
   // Never let a public filter change a private request into a plan lookup.
   if (
     /\b(my|our|ticket|payments?|installments?|claim status|how much do i owe)\b/i.test(
@@ -88,7 +97,6 @@ function questionContext(draft: string, plan: string, turns: Turn[]) {
     /^(how long|how much|what about|and |is (it|that)|what('s| is) (the |its )?(wait|limit)|does (it|that))/i.test(
       question,
     );
-  const last = turns.at(-1)?.result;
   const citations =
     last?.status === "answered" && !last.branches?.length
       ? (last.citations ?? [])
@@ -119,6 +127,7 @@ function questionContext(draft: string, plan: string, turns: Turn[]) {
   };
 }
 type Answer = {
+  path?: string;
   history_error?: boolean;
   conversation_id?: string;
   answer: string;
