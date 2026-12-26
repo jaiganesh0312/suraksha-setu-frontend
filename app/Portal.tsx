@@ -426,7 +426,20 @@ export function Portal({
     [busy, setBusy] = useState(false);
   const [topic, setTopic] = useState("claim");
   const [menu, toggle] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [receipt, setReceipt] = useState<{
+    policy: string;
+    number: number;
+    amount: number;
+  }>();
   const overview = page === "dashboard";
+  const waiting =
+    page === "installments" && data.pending?.some((item) => !!item.policy);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setInterval(() => setRevision((n) => n + 1), 15000);
+    return () => window.clearInterval(timer);
+  }, [waiting]);
   useEffect(() => {
     if (profile === null) {
       location.replace("/login");
@@ -456,18 +469,22 @@ export function Portal({
         continue;
       request("me/" + path, "session")
         .then((r) => {
-          if (active) setData((d) => ({ ...d, ...r }));
+          if (!active) return;
+          setData((d) => ({ ...d, ...r }));
+          setErrors((old) =>
+            old.includes(id) ? old.filter((item) => item !== id) : old,
+          );
         })
         .catch((e) => {
           if (!active) return;
           if (e instanceof Expired) location.replace("/login");
-          else setErrors((old) => [...old, id]);
+          else setErrors((old) => (old.includes(id) ? old : [...old, id]));
         });
     }
     return () => {
       active = false;
     };
-  }, [page, profile, overview]);
+  }, [page, profile, overview, revision]);
   if (!profile)
     return (
       <main>
@@ -521,7 +538,7 @@ export function Portal({
               {item.plan ? "Policy activation" : "Installment posting"} is
               waiting for a signed payment notification. Do not pay again.
             </p>
-            <button className="link" onClick={() => location.reload()}>
+            <button className="link" onClick={() => setRevision((n) => n + 1)}>
               Refresh status
             </button>
           </article>
@@ -700,9 +717,35 @@ export function Portal({
                     {date(s.next_due_date)}
                   </p>
                 )}
-                {next && (
-                  <Pay order={{ policy: s.policy_id }} amount={next.balance} />
-                )}
+                {receipt?.policy === s.policy_id &&
+                  s.installments.some(
+                    (i) => i.number === receipt.number && i.balance === 0,
+                  ) && (
+                    <p role="status">
+                      Payment confirmed · {money(receipt.amount)} for
+                      installment {receipt.number}.{" "}
+                      <Link href="/payments">View payment history</Link>
+                    </p>
+                  )}
+                {next &&
+                  !data.pending?.some(
+                    (item) => item.policy === s.policy_id,
+                  ) && (
+                    <Pay
+                      key={next.number}
+                      order={{ policy: s.policy_id }}
+                      amount={next.balance}
+                      onPending={() => setRevision((n) => n + 1)}
+                      onPaid={() => {
+                        setReceipt({
+                          policy: s.policy_id,
+                          number: next.number,
+                          amount: next.balance,
+                        });
+                        setRevision((n) => n + 1);
+                      }}
+                    />
+                  )}
                 <Table
                   columns={[
                     "No.",

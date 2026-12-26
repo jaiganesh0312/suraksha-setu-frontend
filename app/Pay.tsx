@@ -63,9 +63,13 @@ type Phase =
 export default function Pay({
   order,
   amount,
+  onPaid,
+  onPending,
 }: {
   order: object;
   amount: number;
+  onPaid?: () => void;
+  onPending?: () => void;
 }) {
   const [phase, setPhase] = useState<Phase>("ready");
   const [error, setError] = useState("");
@@ -89,14 +93,19 @@ export default function Pay({
           "session",
           proof.current!,
         );
+        if (!active.current) return;
         if (result.paid) {
           setPhase("paid");
+          onPaid?.();
           return;
         }
       }
       setPhase("pending");
+      onPending?.();
     } catch {
+      if (!active.current) return;
       setPhase("unconfirmed");
+      onPending?.();
     }
   }
   async function open() {
