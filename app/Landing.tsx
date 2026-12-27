@@ -17,7 +17,7 @@ export default function Landing() {
           </h1>
           <p>
             Compare room rent limits, waiting periods and your share of a
-            hospital bill across three Setu plans.
+            hospital bill across our health insurance plans.
           </p>
           <Link className="primary" href="/plans">
             Compare plans
@@ -54,7 +54,8 @@ export default function Landing() {
         ))}
       </div>
       <p className="source">
-        Setu Basic, Family and Senior · Policy wordings v1.0 §§2–3
+        Published health insurance policy wordings · Policy Schedule &amp;
+        Benefits
       </p>
     </main>
   );

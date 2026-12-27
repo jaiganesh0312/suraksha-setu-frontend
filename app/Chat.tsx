@@ -19,44 +19,49 @@ import Bridge from "./Bridge";
 import { useSession, SessionStatus } from "./Shell";
 import { useRouter } from "next/navigation";
 import { Expired, request, resumeAfterLogin } from "./api";
+import { useCatalog } from "./catalog";
 
-const planNames = ["Setu Basic", "Setu Family", "Setu Senior"];
-const questions = [
-  [
-    Columns2,
-    "Compare plans",
+const defaultComparePlans = ["Aarogya Essential", "Kutumb Shield"];
+function buildQuestions(planNames: string[]) {
+  const sample =
+    planNames.length >= 2 ? planNames.slice(0, 2) : defaultComparePlans;
+  return [
     [
-      "room rent limits",
-      "co-payment percentages",
-      "waiting periods for pre-existing conditions",
-      "maternity benefits",
-    ].map((topic) => "Compare " + planNames.join(", ") + " " + topic + "."),
-  ],
-  [
-    ShieldCheck,
-    "Check coverage",
-    [
-      "Is maternity covered?",
-      "What are the exclusions?",
-      "What is the waiting period for pre-existing conditions?",
-      "What is the room rent limit?",
+      Columns2,
+      "Compare plans",
+      [
+        "room rent limits",
+        "co-payment percentages",
+        "waiting periods for pre-existing conditions",
+        "maternity benefits",
+      ].map((topic) => "Compare " + sample.join(" and ") + " " + topic + "."),
     ],
-  ],
-  [
-    CreditCard,
-    "Premium payments",
     [
-      "Can I pay my premium in installments?",
-      "When is my next installment due?",
-      "Show my payment history.",
+      ShieldCheck,
+      "Check coverage",
+      [
+        "Is maternity covered?",
+        "What are the exclusions?",
+        "What is the waiting period for pre-existing conditions?",
+        "What is the room rent limit?",
+      ],
     ],
-  ],
-  [
-    FileHeart,
-    "Track a claim",
-    ["What is the status of my claim?", "How do I file a claim?"],
-  ],
-] as const;
+    [
+      CreditCard,
+      "Premium payments",
+      [
+        "Can I pay my premium in installments?",
+        "When is my next installment due?",
+        "Show my payment history.",
+      ],
+    ],
+    [
+      FileHeart,
+      "Track a claim",
+      ["What is the status of my claim?", "How do I file a claim?"],
+    ],
+  ] as const;
+}
 
 const topics: Record<string, string> = {
   "3": "sum insured",
@@ -72,7 +77,12 @@ const topics: Record<string, string> = {
   "11": "premium installments",
 };
 
-function questionContext(draft: string, plan: string, turns: Turn[]) {
+function questionContext(
+  draft: string,
+  plan: string,
+  turns: Turn[],
+  planNames: string[],
+) {
   const question = draft.trim();
   const last = turns.at(-1)?.result;
   if (
@@ -104,7 +114,10 @@ function questionContext(draft: string, plan: string, turns: Turn[]) {
   const previousPlans = [...new Set(citations.map((c) => c.plan_name))];
   const shortPlan = followUp
     ? planNames.find((name) =>
-        new RegExp("\\b" + name.slice(5) + "\\b", "i").test(question),
+        new RegExp(
+          "\\b" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b",
+          "i",
+        ).test(question),
       )
     : undefined;
   const context =
@@ -149,7 +162,7 @@ export type Turn = {
   result?: Answer;
   error?: string;
 };
-type Panel = "Plan filter" | (typeof questions)[number][1];
+type Panel = "Plan filter" | ReturnType<typeof buildQuestions>[number][1];
 function Reply({
   result: r,
   login,
@@ -204,6 +217,9 @@ function Reply({
 export default function Chat() {
   const router = useRouter();
   const { profile } = useSession();
+  const { plans: catalogPlans } = useCatalog();
+  const planNames = catalogPlans.map((p) => p.name);
+  const questions = buildQuestions(planNames);
   const token = profile ? "session" : "";
   const [panel, show] = useState<Panel | null>(null);
   const [draft, write] = useState(""),
@@ -233,7 +249,7 @@ export default function Chat() {
     const scope = params.get("plan");
     const frame = requestAnimationFrame(() => {
       const saved = sessionStorage.getItem("chatDraft");
-      if (scope && planNames.includes(scope)) {
+      if (scope) {
         select(scope);
         input.current?.focus();
       } else if (saved) {
@@ -272,7 +288,7 @@ export default function Chat() {
     if (!message.trim() || busy) return;
     show(null);
     write("");
-    const context = questionContext(message, plan, turns);
+    const context = questionContext(message, plan, turns, planNames);
     const id = session.current;
     setTurns([...turns, { message }]);
     try {
@@ -478,22 +494,20 @@ export default function Chat() {
           {panel === "Plan filter" && (
             <>
               <h2>Ask about</h2>
-              {["All plans", "Setu Basic", "Setu Family", "Setu Senior"].map(
-                (p) => (
-                  <button
-                    key={p}
-                    className="option"
-                    onClick={() => {
-                      select(p);
-                      show(null);
-                      requestAnimationFrame(() => input.current?.focus());
-                    }}
-                  >
-                    {p}
-                    {p === plan && <Check />}
-                  </button>
-                ),
-              )}
+              {["All plans", ...planNames].map((p) => (
+                <button
+                  key={p}
+                  className="option"
+                  onClick={() => {
+                    select(p);
+                    show(null);
+                    requestAnimationFrame(() => input.current?.focus());
+                  }}
+                >
+                  {p}
+                  {p === plan && <Check />}
+                </button>
+              ))}
             </>
           )}
         </div>
