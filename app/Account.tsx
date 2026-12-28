@@ -46,10 +46,8 @@ function Plans({ signed, member }: { signed: boolean; member?: string }) {
   const ask = (name: string) =>
     router.push("/chat?plan=" + encodeURIComponent(name));
   const { plans, status, retry: reloadPricing } = useCatalog();
-  const { data, errorText, retry, refreshPayments } = useMemberRecords(
-    "plans",
-    signed,
-  );
+  const { data, errorText, retry, refreshPayments, nextPages } =
+    useMemberRecords("plans", signed);
   const today = new Intl.DateTimeFormat("sv-SE", {
     timeZone: "Asia/Kolkata",
   }).format(new Date());
@@ -222,6 +220,11 @@ function Plans({ signed, member }: { signed: boolean; member?: string }) {
   return (
     <section>
       <h2>Explore plans</h2>
+      {nextPages.map(({ label, load }) => (
+        <button key={label} type="button" className="link" onClick={load}>
+          Load more {label}
+        </button>
+      ))}
       <p>
         Enter your age at the policy start date to see sample eligibility and
         premiums for this demo. Check the wording for full terms.
@@ -349,7 +352,7 @@ function Plans({ signed, member }: { signed: boolean; member?: string }) {
                   "Entry age": p.min_age + "–" + p.max_age,
                   "Annual cover": money(p.si),
                   "Room rent": p.room,
-                  "Ambulance": money(p.ambulance),
+                  Ambulance: money(p.ambulance),
                   "Pre-existing conditions": p.ped + " months",
                   "Co-payment": p.copay + "%",
                 }).map(([key, value]) => (

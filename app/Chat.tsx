@@ -61,8 +61,16 @@ function buildQuestions(sample: string[]) {
 }
 
 const topics = [
-  "sum insured", "room rent", "hospitalisation", "ambulance", "day care",
-  "maternity", "waiting period", "co-payment", "exclusions", "cancellation",
+  "sum insured",
+  "room rent",
+  "hospitalisation",
+  "ambulance",
+  "day care",
+  "maternity",
+  "waiting period",
+  "co-payment",
+  "exclusions",
+  "cancellation",
   "premium installments",
 ];
 
@@ -122,7 +130,9 @@ function questionContext(
     );
   const heading = citations[0]?.heading.toLowerCase();
   const benefit =
-    followUp && !hasTopic && previousPlans.length === 1 &&
+    followUp &&
+    !hasTopic &&
+    previousPlans.length === 1 &&
     previousPlans[0] === context
       ? topics.find((topic) => heading?.includes(topic))
       : undefined;
@@ -152,6 +162,7 @@ export type Turn = {
   message: string;
   private?: boolean;
   result?: Answer;
+  partial?: string;
   error?: string;
 };
 type Panel = "Plan filter" | ReturnType<typeof buildQuestions>[number][1];
@@ -287,13 +298,21 @@ export default function Chat() {
     const id = session.current;
     setTurns([...turns, { message }]);
     try {
-      const result = await request("chat", token, {
-        message,
-        ...context,
-        ...(token && save
-          ? { save_history: true, conversation_id: thread }
-          : {}),
-      });
+      const result = await request(
+        "chat",
+        token,
+        {
+          message,
+          ...context,
+          ...(token && save
+            ? { save_history: true, conversation_id: thread }
+            : {}),
+        },
+        (partial) => {
+          if (id === session.current)
+            setTurns([...turns, { message, partial }]);
+        },
+      );
       if (id === session.current) {
         if (result.conversation_id) setThread(result.conversation_id);
         setTurns([...turns, { message, result }]);
@@ -347,34 +366,42 @@ export default function Chat() {
         ) : (
           <>
             <div aria-live="polite">
-              {turns.map(({ message, result, error, private: omitted }, i) =>
-                omitted ? (
-                  <p key={i} className="chat-omitted">
-                    A private request was omitted. Ask again for current account
-                    details.
-                  </p>
-                ) : (
-                  <section key={i} className="turn">
-                    <div className="bubble">{message}</div>
-                    <strong>SurakshaSetu</strong>
-                    {result ? (
-                      <Reply
-                        result={result}
-                        onLogin={token ? undefined : () => login(message)}
-                        support={() => router.push("/support")}
-                      />
-                    ) : error ? (
-                      <p role="alert">
-                        {error}{" "}
-                        <button className="link" onClick={() => write(message)}>
-                          Edit question
-                        </button>
-                      </p>
-                    ) : (
-                      <Loader compact label="Checking…" />
-                    )}
-                  </section>
-                ),
+              {turns.map(
+                ({ message, result, error, partial, private: omitted }, i) =>
+                  omitted ? (
+                    <p key={i} className="chat-omitted">
+                      A private request was omitted. Ask again for current
+                      account details.
+                    </p>
+                  ) : (
+                    <section key={i} className="turn">
+                      <div className="bubble">{message}</div>
+                      <strong>SurakshaSetu</strong>
+                      {result ? (
+                        <Reply
+                          result={result}
+                          onLogin={token ? undefined : () => login(message)}
+                          support={() => router.push("/support")}
+                        />
+                      ) : error ? (
+                        <p role="alert">
+                          {error}{" "}
+                          <button
+                            className="link"
+                            onClick={() => write(message)}
+                          >
+                            Edit question
+                          </button>
+                        </p>
+                      ) : partial ? (
+                        <p aria-busy="true" style={{ whiteSpace: "pre-wrap" }}>
+                          {partial}
+                        </p>
+                      ) : (
+                        <Loader compact label="Checking…" />
+                      )}
+                    </section>
+                  ),
               )}
             </div>
           </>
@@ -479,14 +506,24 @@ export default function Chat() {
                 <div className="quote-inputs">
                   <label>
                     First plan
-                    <select value={left} onChange={(e) => setFirst(e.target.value)}>
-                      {planNames.map((name) => <option key={name}>{name}</option>)}
+                    <select
+                      value={left}
+                      onChange={(e) => setFirst(e.target.value)}
+                    >
+                      {planNames.map((name) => (
+                        <option key={name}>{name}</option>
+                      ))}
                     </select>
                   </label>
                   <label>
                     Second plan
-                    <select value={right} onChange={(e) => setSecond(e.target.value)}>
-                      {others.map((name) => <option key={name}>{name}</option>)}
+                    <select
+                      value={right}
+                      onChange={(e) => setSecond(e.target.value)}
+                    >
+                      {others.map((name) => (
+                        <option key={name}>{name}</option>
+                      ))}
                     </select>
                   </label>
                 </div>

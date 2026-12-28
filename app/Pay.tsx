@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Expired, signInAgain, money, request } from "./api";
 import Loader from "./Loader";
 
+const live = process.env.NEXT_PUBLIC_RAZORPAY_LIVE_ENABLED === "true";
+
 type Proof = {
   razorpay_payment_id: string;
   razorpay_order_id: string;
@@ -153,9 +155,9 @@ export default function Pay({
         order,
       );
       if (attempt !== generation.current) return setPhase("ready");
-      if (!options.key.startsWith("rzp_test_"))
+      if (!options.key.startsWith(live ? "rzp_live_" : "rzp_test_"))
         throw new Error(
-          "This demo accepts Razorpay test keys only. No payment was taken.",
+          "The checkout mode does not match this site. No payment was taken.",
         );
       if (options.amount !== amount * 100 || options.currency !== "INR")
         throw new Error("Payment details changed. Refresh before continuing.");
@@ -218,7 +220,7 @@ export default function Pay({
           )}
           <button type="button" className="primary" onClick={open}>
             {installment?.advance ? "Confirm early payment" : "Pay"}{" "}
-            {money(amount)} · Razorpay test
+            {money(amount)} · {live ? "Razorpay live payment" : "Razorpay test"}
           </button>
         </>
       ) : phase === "opening" || phase === "verifying" ? (

@@ -56,3 +56,21 @@ For per-IP isolation set the same private `OTP_PROXY_SECRET` on both servers and
 Run the matching backend migration before starting the portal. Guests can ask public questions. After sign-in, select **Save to history** before sending a question. **Saved chats** lets you reopen or delete a conversation. The last 40 turns are retained for up to 30 days after the last question. A member can keep 30 conversations. Shared demo accounts also share saved conversations.
 
 Private account requests leave a placeholder. Ask again for the latest account details. Resuming a chat never repeats a ticket creation or account lookup. Follow-ups use the previous reply’s published citations to resolve the plan and topic. The full conversation stays out of model requests.
+
+## Portal deployment
+
+Use HTTPS externally. Production builds always mark the session cookie Secure,
+including behind a TLS-terminating proxy. Keep the upstream API private and
+disable intermediary buffering on the chat route. The portal requests SSE,
+renders provisional text and replaces it with the final checked response.
+
+Email sign-in requires SMTP delivery for every address. Configure the matching
+backend and run its database migration before deployment. The server enforces a
+one-hour rolling session with a 24-hour maximum.
+
+The default checkout accepts test keys only. A production build requires
+`NEXT_PUBLIC_RAZORPAY_LIVE_ENABLED=true` to accept live keys and a separately
+configured production backend. Never use live checkout with the sample catalog.
+
+Run `node --test --test-isolation=none tests/*.test.mjs` on Node 24 for stream
+framing, proxy forwarding and cookie tests.

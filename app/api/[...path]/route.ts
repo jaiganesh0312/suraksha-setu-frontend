@@ -40,6 +40,24 @@ async function proxy(
       req.headers.get("sec-fetch-site") === "cross-site")
   )
     return new Response(null, { status: 403 });
+  const stream =
+    route === "chat" &&
+    req.headers.get("accept")?.includes("text/event-stream");
+  const query = new URLSearchParams();
+  if (
+    ["me/profile", "me/policy", "me/payments/history", "me/claims"].includes(
+      route,
+    )
+  ) {
+    for (const [name, value] of req.nextUrl.searchParams) {
+      if (!["limit", "offset"].includes(name) || query.has(name))
+        return NextResponse.json(
+          { detail: "Invalid pagination." },
+          { status: 422 },
+        );
+      query.set(name, value);
+    }
+  }
   const key = req.cookies.get("setu")?.value;
   // Only enable behind an ingress that replaces this header with the peer IP.
   // No client-supplied forwarding chain or proxy secret is passed through.
@@ -51,22 +69,44 @@ async function proxy(
       ? { "X-Setu-Client": client, "X-Setu-Proxy": secret }
       : undefined;
   const response = await fetch(
-    (process.env.SURAKSHA_API_URL || "http://127.0.0.1:8000") + "/" + route,
+    (process.env.SURAKSHA_API_URL || "http://127.0.0.1:8000") +
+      "/" +
+      route +
+      (query.size ? "?" + query : ""),
     {
       method: req.method,
       headers: {
         "Content-Type": "application/json",
         ...source,
+        ...(stream ? { Accept: "text/event-stream" } : {}),
         ...(key ? { Authorization: "Bearer " + key } : {}),
       },
       body: post ? await req.text() : undefined,
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(
-        route === "auth/logout" ? 5000 : route === "chat" ? 60000 : 27000,
-      ),
+      signal: AbortSignal.any([
+        req.signal,
+        AbortSignal.timeout(
+          route === "auth/logout" ? 5000 : route === "chat" ? 180000 : 27000,
+        ),
+      ]),
     },
   ).catch(() => null);
+  if (
+    stream &&
+    response?.headers.get("content-type")?.startsWith("text/event-stream")
+  ) {
+    const headers = new Headers({
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "private, no-store, no-transform",
+      "X-Accel-Buffering": "no",
+    });
+    for (const name of ["X-Request-ID", "Server-Timing"]) {
+      const value = response.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+    return new Response(response.body, { status: response.status, headers });
+  }
   const data = await response?.json().catch(() => null);
   if (route === "auth/logout") {
     // Local sign-out must still work when upstream token revocation fails.
@@ -100,9 +140,11 @@ async function proxy(
     result.cookies.set("setu", access, {
       httpOnly: true,
       sameSite: "lax",
-      secure: req.nextUrl.protocol === "https:",
+      secure:
+        process.env.NODE_ENV === "production" ||
+        req.nextUrl.protocol === "https:",
       path: "/",
-      maxAge: data.expires_in,
+      maxAge: 24 * 60 * 60, // The API enforces a shorter sliding idle timeout.
     });
   else if (response?.status === 401 && route.startsWith("me/"))
     result.cookies.delete("setu");

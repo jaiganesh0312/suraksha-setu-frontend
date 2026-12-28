@@ -1,7 +1,10 @@
 import { useRef, useState, useEffect } from "react";
 import { request, Expired, signInAgain } from "./api";
 
+import type { Member } from "./Portal";
+
 type Records = {
+  tickets: Member["tickets"];
   unavailable: string[];
   reviews: {
     reference: string;
@@ -76,6 +79,7 @@ type Records = {
 };
 
 const endpoints = {
+  tickets: ["profile", "tickets"],
   pending: ["checkout/pending", "payment status"],
   policies: ["policy", "policy details"],
   installments: ["payments/summary", "installment schedule"],
@@ -91,11 +95,13 @@ const pages: Record<string, Resource[]> = {
   claims: ["claims", "policies"],
   installments: ["pending", "policies", "installments"],
   payments: ["pending", "policies", "payments"],
-  support: ["pending", "policies", "claims", "payments"],
+  support: ["tickets", "pending", "policies", "claims", "payments"],
 };
 export function useMemberRecords(page: string, enabled: boolean) {
   const [data, setData] = useState<Partial<Records>>({});
   const [errors, setErrors] = useState<Resource[]>([]);
+  const [offsets, setOffsets] = useState<Partial<Record<Resource, number>>>({});
+  const more = useRef<(id: Resource, offset: number) => void>(() => {});
   const load = useRef<(keys: Resource[]) => void>(() => {});
   useEffect(() => {
     if (!enabled) return;
@@ -113,11 +119,13 @@ export function useMemberRecords(page: string, enabled: boolean) {
       clearTimeout(timer);
       if (!document.hidden && pending.length) fetchRecord("pending");
     }
-    async function fetchRecord(id: Resource): Promise<void> {
+    async function fetchRecord(id: Resource, offset = 0): Promise<void> {
       const version = (versions.get(id) ?? 0) + 1;
       versions.set(id, version);
       try {
-        const result = await request("me/" + endpoints[id][0], "session");
+        const path =
+          "me/" + endpoints[id][0] + (offset ? "?offset=" + offset : "");
+        const result = await request(path, "session");
         if (!active || versions.get(id) !== version) return;
         if (id === "pending") {
           result.unavailable ??= [];
@@ -135,7 +143,19 @@ export function useMemberRecords(page: string, enabled: boolean) {
           }
           pending = result.pending;
         }
-        setData((prev) => ({ ...prev, ...result }));
+        const { next_offset, ...fields } = result;
+        if (id === "tickets") delete fields.member;
+        setOffsets((prev) => ({ ...prev, [id]: next_offset }));
+        setData((prev) => {
+          if (!offset) return { ...prev, ...fields };
+          const next = { ...prev };
+          for (const key of Object.keys(fields) as (keyof Records)[]) {
+            Object.assign(next, {
+              [key]: [...(prev[key] ?? []), ...fields[key]],
+            });
+          }
+          return next;
+        });
         setErrors((prev) =>
           prev.includes(id) ? prev.filter((key) => key !== id) : prev,
         );
@@ -149,9 +169,12 @@ export function useMemberRecords(page: string, enabled: boolean) {
     }
     function refresh(keys: Resource[]) {
       return Promise.all(
-        keys.filter((key) => resources.includes(key)).map(fetchRecord),
+        keys
+          .filter((key) => resources.includes(key))
+          .map((key) => fetchRecord(key)),
       );
     }
+    more.current = fetchRecord;
     load.current = refresh;
     refresh(resources);
     document.addEventListener("visibilitychange", visible);
@@ -164,6 +187,12 @@ export function useMemberRecords(page: string, enabled: boolean) {
   return {
     data,
     errors,
+    nextPages: pages[page].flatMap((id) => {
+      const offset = offsets[id];
+      return offset
+        ? [{ label: endpoints[id][1], load: () => more.current(id, offset) }]
+        : [];
+    }),
     errorText: errors.map((k) => endpoints[k][1]).join(", "),
     retry: () => load.current(errors),
     refreshStatus: () => load.current(["pending"]),

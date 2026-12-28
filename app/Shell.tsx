@@ -195,11 +195,23 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     }
     check.current = refresh;
     if (identity.current === undefined || path === "/support") refresh();
-    const timer = window.setInterval(refresh, 120000);
+    // Do not keep idle sessions alive with background profile polling.
+    let interacted = false;
+    const activity = () => {
+      interacted = true;
+    };
+    window.addEventListener("pointerdown", activity);
+    window.addEventListener("keydown", activity);
+    const timer = window.setInterval(() => {
+      if (interacted) refresh();
+      interacted = false;
+    }, 120000);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       active = false;
       clearInterval(timer);
+      window.removeEventListener("pointerdown", activity);
+      window.removeEventListener("keydown", activity);
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [path]);
@@ -303,7 +315,12 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </CheckoutContext.Provider>
       </Session.Provider>
       <footer>
-        <span>SurakshaSetu · Demo environment</span>
+        <span>
+          SurakshaSetu ·{" "}
+          {process.env.NEXT_PUBLIC_RAZORPAY_LIVE_ENABLED === "true"
+            ? "Live payments"
+            : "Demo environment"}
+        </span>
         <Link href="/support">Support</Link>
       </footer>
     </div>

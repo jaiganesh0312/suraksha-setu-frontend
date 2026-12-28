@@ -148,8 +148,15 @@ function Table({
 }
 export default function Portal({ page }: { page: string }) {
   const { profile } = useSession();
-  const { data, errors, errorText, retry, refreshStatus, refreshPayments } =
-    useMemberRecords(page, !!profile);
+  const {
+    data,
+    errors,
+    errorText,
+    retry,
+    refreshStatus,
+    refreshPayments,
+    nextPages,
+  } = useMemberRecords(page, !!profile);
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [topic, setTopic] = useState("claim");
@@ -193,7 +200,8 @@ export default function Portal({ page }: { page: string }) {
     if (profile === null) signInAgain();
   }, [profile]);
   if (!profile) return <SessionStatus />;
-  const { member, tickets } = profile;
+  const { member } = profile;
+  const tickets = data.tickets ?? profile.tickets;
   const { policies, claims, summaries, payments } = data;
   const label = (id: string) => {
     const policy = policies?.find((p) => p.id === id);
@@ -811,6 +819,11 @@ export default function Portal({ page }: { page: string }) {
             />
           </article>
         )}
+        {nextPages.map(({ label, load }) => (
+          <button key={label} className="link" type="button" onClick={load}>
+            Load more {label}
+          </button>
+        ))}
       </section>
     </main>
   );

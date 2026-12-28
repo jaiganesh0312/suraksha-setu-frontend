@@ -30,7 +30,6 @@ export default function Access({ register }: { register: boolean }) {
 function AccessForm({ register }: { register: boolean }) {
   const [sent, setSent] = useState(false),
     [email, setEmail] = useState(""),
-    [demo, setDemo] = useState(""),
     [notice, setNotice] = useState(""),
     [name, setName] = useState(""),
     [code, setCode] = useState(""),
@@ -42,11 +41,10 @@ function AccessForm({ register }: { register: boolean }) {
     setNotice("");
     try {
       if (!sent || resend) {
-        const result = await request("auth/email/otp", "", { email });
-        setDemo(result.demo_code || "");
+        await request("auth/email/otp", "", { email });
         setSent(true);
         setCode("");
-        if (resend && !result.demo_code) setNotice("A new code has been sent.");
+        if (resend) setNotice("A new code has been sent.");
       } else {
         await request("auth/email/access", "", {
           email,
@@ -101,7 +99,7 @@ function AccessForm({ register }: { register: boolean }) {
             ? "Use the six-digit code for " +
               email +
               ". It expires in five minutes."
-            : "Use your email for a one-time code, or try user4@example.com for a demo."}
+            : "Enter your email to receive a one-time code."}
         </p>
         {register && !sent && (
           <label>
@@ -138,28 +136,14 @@ function AccessForm({ register }: { register: boolean }) {
               </InputOTPGroup>
             </InputOTP>
             <div className="otp-actions">
-              {demo ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    setCode(demo);
-                    setError("");
-                  }}
-                >
-                  Use demo code {demo}
-                </Button>
-              ) : (
-                <Button
-                  variant="link"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => submit(true)}
-                >
-                  Resend code
-                </Button>
-              )}
+              <Button
+                variant="link"
+                type="button"
+                disabled={busy}
+                onClick={() => submit(true)}
+              >
+                Resend code
+              </Button>
               <Button
                 type="button"
                 variant="link"
@@ -213,13 +197,12 @@ function AccessForm({ register }: { register: boolean }) {
           type="button"
           onClick={(e) => {
             if (e.currentTarget.form?.reportValidity()) {
-              setDemo("");
               setSent(true);
               setError("");
             }
           }}
           disabled={busy}
-          hidden={sent || email.trim().toLowerCase().endsWith("@example.com")}
+          hidden={sent}
         >
           Already have a code?
         </Button>
