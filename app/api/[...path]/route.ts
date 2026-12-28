@@ -25,6 +25,27 @@ async function proxy(
         "me/payments/history",
         "me/payments/summary",
       ];
+  const claimDownload =
+    !post &&
+    /^me\/cases\/CLM-[a-f0-9]{32}\/(files\/[a-f0-9]{32}|letter\/[0-9]+|wording)$/.test(
+      route,
+    );
+  const claims =
+    route === "me/cases" ||
+    (post
+      ? /^me\/cases\/CLM-[a-f0-9]{32}\/(action|check)$/.test(route)
+      : /^me\/(cases\/CLM-[a-f0-9]{32}|claim-cover\/[a-zA-Z0-9_-]{1,128}|review\/[0-9]+)$/.test(
+          route,
+        ));
+  if ((claims || claimDownload) && req.nextUrl.search)
+    return new Response(null, { status: 422 });
+  if (
+    claims &&
+    post &&
+    (!req.headers.has("content-length") ||
+      Number(req.headers.get("content-length")) > 13000000)
+  )
+    return Response.json({ detail: "Upload limit exceeded." }, { status: 413 });
   const download =
     !post &&
     /^me\/documents\/(certificate|wording|receipt)\/[a-zA-Z0-9_-]{1,128}$/.test(
@@ -37,6 +58,8 @@ async function proxy(
       route,
     );
   if (
+    !claims &&
+    !claimDownload &&
     !download &&
     !allowed.includes(route) &&
     !(savedChat && Boolean(savedChat[1]) === post)
@@ -127,6 +150,25 @@ async function proxy(
         "Content-Disposition":
           'attachment; filename="SurakshaSetu-' + route.split("/")[2] + '.pdf"',
         "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
+  if (claimDownload && response?.ok) {
+    const media = response.headers.get("content-type") || "";
+    if (!["application/pdf", "image/png", "image/jpeg"].includes(media))
+      return new Response(null, { status: 502 });
+    return new Response(response.body, {
+      headers: {
+        "Content-Type": media,
+        "Cache-Control": "private, no-store",
+        "Content-Disposition":
+          'attachment; filename="claim-' +
+          route.split("/").at(-1) +
+          "." +
+          media.split("/")[1] +
+          '"',
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox",
       },
     });
   }

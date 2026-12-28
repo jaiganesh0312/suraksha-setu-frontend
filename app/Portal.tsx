@@ -1,4 +1,5 @@
 "use client";
+import { ClaimDesk } from "./ClaimDesk";
 import { useMemberRecords } from "./memberRecords";
 import { useSession, SessionStatus } from "./Shell";
 
@@ -128,6 +129,7 @@ export default function Portal({
     errors,
     errorText,
     retry,
+    refreshClaims,
     refreshStatus,
     refreshPayments,
     nextPages,
@@ -440,31 +442,11 @@ export default function Portal({
             (key) => key !== "pending" && key !== "policies",
           ) && <Loader label="Loading records…" />}
         {page === "claims" && claims && (
-          <article>
-            <h3>Claims</h3>
-            <Table
-              columns={[
-                "Claim",
-                "Policy",
-                "Admission",
-                "Billed",
-                "Approved",
-                "Status",
-                "Note",
-              ]}
-              rows={claims.map((c) => () => [
-                c.id,
-                <Link key={c.id} href={"/policies#" + c.policy_id}>
-                  {label(c.policy_id)}
-                </Link>,
-                date(c.admitted_on),
-                money(c.billed),
-                c.approved == null ? "—" : money(c.approved),
-                c.status,
-                c.note || "—",
-              ])}
-            />
-          </article>
+          <ClaimDesk
+            claims={claims}
+            policies={policies ?? []}
+            refresh={refreshClaims}
+          />
         )}
         {page === "installments" && summaries?.length === 0 && (
           <p>No installments yet.</p>

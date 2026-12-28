@@ -13,7 +13,7 @@ export type Payment = {
   installment_no: number;
 };
 
-type Records = {
+export type Records = {
   tickets: Member["tickets"];
   unavailable: string[];
   reviews: {
@@ -212,6 +212,7 @@ export function useMemberRecords(
     }),
     errorText: errors.map((k) => endpoints[k][1]).join(", "),
     retry: () => load.current(errors),
+    refreshClaims: () => load.current(["claims"]),
     refreshStatus: () => load.current(["pending"]),
     refreshPayments: () =>
       load.current(["pending", "policies", "installments", "payments"]),

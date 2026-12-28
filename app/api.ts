@@ -98,7 +98,7 @@ export function returnDestination() {
   sessionStorage.removeItem("returnTo");
   if (/^\/payments\/[\w-]+$/.test(path)) return path;
   if (/^\/plans\?review=[\w-]+$/.test(path)) return path;
-  return /^\/(plans|policies|claims|dashboard|installments|payments|support|profile|chat)(#[\w-]+)?$/.test(
+  return /^\/(plans|policies|claims|dashboard|review|installments|payments|support|profile|chat)(#[\w-]+)?$/.test(
     path,
   )
     ? path

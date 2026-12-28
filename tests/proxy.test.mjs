@@ -111,3 +111,35 @@ test("document proxy rejects arbitrary files, owner overrides and writes", async
   assert.equal((await post("me/documents/receipt/abc")).status, 404);
   assert.equal(fetch.mock.callCount(), 0);
 });
+
+test("claim proxy streams private files and rejects invalid scopes", async (t) => {
+  const id = "CLM-" + "a".repeat(32);
+  const file = "b".repeat(32);
+  const mocked = t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(init.headers.Authorization, "Bearer synthetic");
+    return new Response("binary", { headers: { "content-type": "image/png" } });
+  });
+  async function get(path) {
+    return GET(
+      new NextRequest("http://internal/api/" + path, {
+        headers: { cookie: "setu=synthetic" },
+      }),
+      { params: Promise.resolve({ path: path.split("?")[0].split("/") }) },
+    );
+  }
+  const response = await get("me/cases/" + id + "/files/" + file);
+  assert.equal(await response.text(), "binary");
+  assert.match(response.headers.get("cache-control"), /no-store/);
+  assert.match(response.headers.get("content-disposition"), /attachment/);
+  assert.equal(
+    (await get("me/cases/" + id + "?customer_id=other")).status,
+    422,
+  );
+  assert.equal((await get("me/cases/" + id + "/action")).status, 404);
+  assert.equal(
+    (await post("me/cases/" + id + "/action", { "content-length": "14000000" }))
+      .status,
+    413,
+  );
+  assert.equal(mocked.mock.callCount(), 1);
+});
