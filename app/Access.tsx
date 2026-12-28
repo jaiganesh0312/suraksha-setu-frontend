@@ -1,4 +1,5 @@
 "use client";
+import Brand from "./Brand";
 import { useState, useEffect } from "react";
 import { returnDestination, request } from "./api";
 import { useSession, SessionStatus } from "./Shell";
@@ -63,7 +64,7 @@ function AccessForm({ register }: { register: boolean }) {
   return (
     <main className="access">
       <section>
-        <small>SurakshaSetu</small>
+        <Brand />
         <h2>
           Manage your
           <br />

@@ -25,11 +25,19 @@ async function proxy(
         "me/payments/history",
         "me/payments/summary",
       ];
+  const download =
+    !post &&
+    /^me\/documents\/(certificate|wording|receipt)\/[a-zA-Z0-9_-]{1,128}$/.test(
+      route,
+    );
+  if (download && req.nextUrl.search)
+    return new Response(null, { status: 422 });
   const savedChat =
     /^me\/chats\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(\/delete)?$/.exec(
       route,
     );
   if (
+    !download &&
     !allowed.includes(route) &&
     !(savedChat && Boolean(savedChat[1]) === post)
   )
@@ -106,6 +114,21 @@ async function proxy(
       if (value) headers.set(name, value);
     }
     return new Response(response.body, { status: response.status, headers });
+  }
+  if (
+    download &&
+    response?.ok &&
+    response.headers.get("content-type") === "application/pdf"
+  ) {
+    return new Response(response.body, {
+      headers: {
+        "Content-Type": "application/pdf",
+        "Cache-Control": "private, no-store",
+        "Content-Disposition":
+          'attachment; filename="SurakshaSetu-' + route.split("/")[2] + '.pdf"',
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
   }
   const data = await response?.json().catch(() => null);
   if (route === "auth/logout") {

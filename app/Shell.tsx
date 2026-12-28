@@ -3,9 +3,7 @@ import { createContext, useContext, useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Check,
   ChevronDown,
-  Palette,
   UserRound,
   LogOut,
   Headphones,
@@ -19,11 +17,11 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import Brand from "./Brand";
 import Loader from "./Loader";
 import type { Member } from "./Portal";
 import { request, Expired } from "./api";
 
-const themes = ["Evergreen", "Sandstone", "Forest", "Porcelain", "Graphite"];
 // Retain checkout proofs only in memory for the lifetime of this signed-in shell.
 // A cached route can be evicted while a gateway callback is in flight.
 type CheckoutProof = {
@@ -57,13 +55,7 @@ export function SessionStatus() {
     </main>
   );
 }
-function AccountMenu({
-  member,
-  theme,
-}: {
-  member: Member["member"];
-  theme: number;
-}) {
+function AccountMenu({ member }: { member: Member["member"] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const name = member.name?.trim() || member.email?.split("@")[0] || "Member";
@@ -102,7 +94,6 @@ function AccountMenu({
         </DropdownMenuTrigger>
         <DropdownMenuContent
           className="account-popover"
-          data-theme={theme}
           align="end"
           sideOffset={8}
           collisionPadding={12}
@@ -155,15 +146,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<Member | null>();
   const identity = useRef<string | null | undefined>(undefined);
   const [failure, fail] = useState("");
-  const [preview, setPreview] = useState<number | null>(null);
   const check = useRef<() => void>(() => {});
   const retry = () => check.current();
-  const [selected, setTheme] = useState<number>();
-  const theme = selected ?? 3;
-  useEffect(() => {
-    const stored = Number(document.documentElement.dataset.theme);
-    if (stored >= 0) requestAnimationFrame(() => setTheme(stored));
-  }, []);
   useEffect(() => {
     let active = true;
     function updateSession(data: Member | null) {
@@ -216,19 +200,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     };
   }, [path]);
   return (
-    <div className="app" data-theme={preview ?? selected}>
+    <div className="app">
       <header>
         <Link href="/" className="brand">
-          <svg
-            viewBox="0 0 44 36"
-            width="40"
-            fill="none"
-            stroke="var(--accent)"
-            strokeWidth="4"
-          >
-            <path d="M2 29Q22 -15 42 29M9 31Q22 1 35 31M16 33Q22 18 28 33" />
-          </svg>
-          SurakshaSetu
+          <Brand />
         </Link>
         <nav>
           {[
@@ -247,50 +222,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           ))}
         </nav>
         <div className="actions">
-          <button
-            className="palette-trigger"
-            popoverTarget="palettes"
-            aria-label={`Palette ${theme + 1}, ${themes[theme]}`}
-          >
-            <Palette />
-          </button>
-          <div
-            id="palettes"
-            popover="auto"
-            onToggle={(e) => {
-              if (e.currentTarget.matches(":not(:popover-open)"))
-                setPreview(null);
-            }}
-          >
-            {themes.map((name, i) => (
-              <button
-                key={name}
-                className="option"
-                data-theme={i}
-                aria-pressed={theme === i}
-                onPointerEnter={(e) => {
-                  if (e.pointerType === "mouse") setPreview(i);
-                }}
-                onPointerLeave={() => setPreview(null)}
-                onFocus={(e) => {
-                  if (e.currentTarget.matches(":focus-visible")) setPreview(i);
-                }}
-                onBlur={() => setPreview(null)}
-                onClick={(e) => {
-                  setTheme(i);
-                  setPreview(null);
-                  e.currentTarget.parentElement?.hidePopover();
-                  localStorage.setItem("palette", name);
-                }}
-              >
-                <i />
-                {i + 1} · {name}
-                {theme === i && <Check />}
-              </button>
-            ))}
-          </div>
           {profile ? (
-            <AccountMenu member={profile.member} theme={theme} />
+            <AccountMenu member={profile.member} />
           ) : profile === undefined && failure ? (
             <button onClick={retry}>Retry session</button>
           ) : profile === undefined ? (
@@ -316,7 +249,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       </Session.Provider>
       <footer>
         <span>
-          SurakshaSetu ·{" "}
+          <Brand /> ·{" "}
           {process.env.NEXT_PUBLIC_RAZORPAY_LIVE_ENABLED === "true"
             ? "Live payments"
             : "Demo environment"}

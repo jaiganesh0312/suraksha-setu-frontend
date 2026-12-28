@@ -10,14 +10,7 @@ export const metadata = {
 };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en-IN" data-theme="3" suppressHydrationWarning>
-      <head>
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `try{const theme=["Evergreen","Sandstone","Forest","Porcelain","Graphite"].indexOf(localStorage.getItem("palette"));if(theme>=0)document.documentElement.dataset.theme=theme}catch{}`,
-          }}
-        />
-      </head>
+    <html lang="en-IN">
       <body>
         <Suspense fallback={<Loading />}>
           <Shell>{children}</Shell>

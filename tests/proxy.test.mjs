@@ -73,3 +73,41 @@ test("pagination forwarding excludes owner selectors", async (t) => {
   assert.equal(fetch.mock.callCount(), 1);
   assert.match(fetch.mock.calls[0].arguments[0], /policy\?limit=5&offset=10$/);
 });
+
+test("document downloads preserve the authenticated PDF stream and prevent caching", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(init.headers.Authorization, "Bearer test-token");
+    assert.equal(init.cache, "no-store");
+    return new Response("%PDF-1.7", {
+      headers: { "content-type": "application/pdf" },
+    });
+  });
+  for (const kind of ["receipt", "certificate", "wording"]) {
+    const path = ["me", "documents", kind, "ABC-123"];
+    const req = new NextRequest("http://internal/api/" + path.join("/"), {
+      headers: { cookie: "setu=test-token" },
+    });
+    const res = await GET(req, { params: Promise.resolve({ path }) });
+    assert.equal(await res.text(), "%PDF-1.7");
+    assert.equal(res.headers.get("content-type"), "application/pdf");
+    assert.match(res.headers.get("cache-control"), /no-store/);
+    assert.match(res.headers.get("content-disposition"), /^attachment/);
+  }
+});
+
+test("document proxy rejects arbitrary files, owner overrides and writes", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", () => {
+    throw new Error("unexpected upstream");
+  });
+  for (const [url, status] of [
+    ["me/documents/other/ABC", 404],
+    ["me/documents/receipt/abc?customer_id=xyz", 422],
+  ]) {
+    const res = await GET(new NextRequest("http://internal/api/" + url), {
+      params: Promise.resolve({ path: url.split("?")[0].split("/") }),
+    });
+    assert.equal(res.status, status);
+  }
+  assert.equal((await post("me/documents/receipt/abc")).status, 404);
+  assert.equal(fetch.mock.callCount(), 0);
+});

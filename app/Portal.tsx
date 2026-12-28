@@ -3,6 +3,7 @@ import { useMemberRecords } from "./memberRecords";
 import { useSession, SessionStatus } from "./Shell";
 
 import { date } from "./recordDate";
+import DocumentDownload from "./DocumentDownload";
 import PaymentDetails from "./PaymentDetails";
 import Pay from "./Pay";
 import { useEffect, useRef, useState } from "react";
@@ -375,6 +376,10 @@ export default function Portal({
                       {date(p.start_date)} – {date(p.end_date)} · v
                       {p.wording_version}
                     </p>
+                    <div className="policy-documents">
+                      <DocumentDownload kind="certificate" id={p.id} />
+                      <DocumentDownload kind="wording" id={p.id} />
+                    </div>
                   </section>
                   <div>
                     <small>{p.frequency.replace("_", " ")} billing</small>

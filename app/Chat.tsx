@@ -1,4 +1,5 @@
 "use client";
+import Brand from "./Brand";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
@@ -418,7 +419,9 @@ export default function Chat() {
                   ) : (
                     <section key={i} className="turn">
                       <div className="bubble">{message}</div>
-                      <strong>SurakshaSetu</strong>
+                      <strong>
+                        <Brand />
+                      </strong>
                       {result ? (
                         <Reply
                           result={result}
