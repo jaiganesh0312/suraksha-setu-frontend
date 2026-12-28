@@ -143,3 +143,19 @@ test("claim proxy streams private files and rejects invalid scopes", async (t) =
   );
   assert.equal(mocked.mock.callCount(), 1);
 });
+
+test("POST limits count streamed bytes and accept empty reviewer checks", async (t) => {
+  const upstream = t.mock.method(global, "fetch", async () => Response.json({ ok: true }));
+  const path = "me/cases/CLM-" + "a".repeat(32) + "/check";
+  assert.equal((await post(path, { "content-length": "invalid" })).status, 400);
+  const req = new NextRequest("http://internal/api/chat", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "₹".repeat(350000),
+  });
+  assert.equal((await POST(req, { params: Promise.resolve({ path: ["chat"] }) })).status, 413);
+  assert.equal(upstream.mock.callCount(), 0);
+  const check = new NextRequest("http://internal/api/" + path, { method: "POST" });
+  assert.equal((await POST(check, { params: Promise.resolve({ path: path.split("/") }) })).status, 200);
+  assert.equal(upstream.mock.callCount(), 1);
+});

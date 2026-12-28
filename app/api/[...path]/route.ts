@@ -1,4 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
+
+async function readBody(req: NextRequest, limit: number) {
+  const length = req.headers.get("content-length");
+  if (length !== null && !/^[0-9]+$/.test(length))
+    return new Response(null, { status: 400 });
+  if (Number(length) > limit)
+    return new Response(null, { status: 413 });
+
+  const reader = req.body?.getReader();
+  if (!reader) return "";
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      bytes += value.byteLength;
+      if (bytes > limit) {
+        void reader.cancel().catch(() => {});
+        return new Response(null, { status: 413 });
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } catch {
+    return new Response(null, { status: 400 });
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function proxy(
   req: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
@@ -39,13 +70,6 @@ async function proxy(
         ));
   if ((claims || claimDownload) && req.nextUrl.search)
     return new Response(null, { status: 422 });
-  if (
-    claims &&
-    post &&
-    (!req.headers.has("content-length") ||
-      Number(req.headers.get("content-length")) > 13000000)
-  )
-    return Response.json({ detail: "Upload limit exceeded." }, { status: 413 });
   const download =
     !post &&
     /^me\/documents\/(certificate|wording|receipt)\/[a-zA-Z0-9_-]{1,128}$/.test(
@@ -65,11 +89,19 @@ async function proxy(
     !(savedChat && Boolean(savedChat[1]) === post)
   )
     return new Response(null, { status: 404 });
+  const check = claims && route.endsWith("/check");
   if (
     post &&
-    (req.headers.get("content-type") !== "application/json" ||
+    ((req.headers.get("content-type") !== "application/json" &&
+      !(check && !req.headers.has("content-type"))) ||
       req.headers.get("sec-fetch-site") === "cross-site")
   )
+    return new Response(null, { status: 403 });
+  const body = post
+    ? await readBody(req, claims && !check ? 13_000_000 : 1_048_576)
+    : undefined;
+  if (body instanceof Response) return body;
+  if (check && body && !req.headers.has("content-type"))
     return new Response(null, { status: 403 });
   const stream =
     route === "chat" &&
@@ -112,7 +144,7 @@ async function proxy(
         ...(stream ? { Accept: "text/event-stream" } : {}),
         ...(key ? { Authorization: "Bearer " + key } : {}),
       },
-      body: post ? await req.text() : undefined,
+      body,
       cache: "no-store",
       redirect: "error",
       signal: AbortSignal.any([
