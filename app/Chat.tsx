@@ -21,10 +21,7 @@ import { useRouter } from "next/navigation";
 import { Expired, request, resumeAfterLogin } from "./api";
 import { useCatalog } from "./catalog";
 
-const defaultComparePlans = ["Aarogya Essential", "Kutumb Shield"];
-function buildQuestions(planNames: string[]) {
-  const sample =
-    planNames.length >= 2 ? planNames.slice(0, 2) : defaultComparePlans;
+function buildQuestions(sample: string[]) {
   return [
     [
       Columns2,
@@ -63,19 +60,11 @@ function buildQuestions(planNames: string[]) {
   ] as const;
 }
 
-const topics: Record<string, string> = {
-  "3": "sum insured",
-  "4.1": "room rent",
-  "4.2": "hospitalisation",
-  "4.3": "ambulance",
-  "4.4": "day care",
-  "4.5": "maternity",
-  "5": "waiting period",
-  "6": "co-payment",
-  "7": "exclusions",
-  "9": "cancellation",
-  "11": "premium installments",
-};
+const topics = [
+  "sum insured", "room rent", "hospitalisation", "ambulance", "day care",
+  "maternity", "waiting period", "co-payment", "exclusions", "cancellation",
+  "premium installments",
+];
 
 function questionContext(
   draft: string,
@@ -131,9 +120,12 @@ function questionContext(
     /maternity|room|ambulance|dental|pre-existing|co-pay|premium|claim|sum insured|cataract|day care|exclusions|waiting period|cancel|hospitalisation/i.test(
       question,
     );
-  const section = citations[0]?.section;
+  const heading = citations[0]?.heading.toLowerCase();
   const benefit =
-    followUp && !hasTopic && section ? topics[section] : undefined;
+    followUp && !hasTopic && previousPlans.length === 1 &&
+    previousPlans[0] === context
+      ? topics.find((topic) => heading?.includes(topic))
+      : undefined;
   return {
     plan_context: explicit ? undefined : context,
     benefit_context: benefit,
@@ -165,11 +157,11 @@ export type Turn = {
 type Panel = "Plan filter" | ReturnType<typeof buildQuestions>[number][1];
 function Reply({
   result: r,
-  login,
+  onLogin,
   support,
 }: {
   result: Answer;
-  login?: () => void;
+  onLogin?: () => void;
   support: () => void;
 }) {
   return (
@@ -200,8 +192,8 @@ function Reply({
           {r.ticket.summary} · {r.ticket.id} · {r.ticket.status}
         </article>
       )}
-      {login && r.branches?.some((b) => b.status === "login") && (
-        <button className="link" onClick={login}>
+      {onLogin && r.branches?.some((b) => b.status === "login") && (
+        <button className="link" onClick={onLogin}>
           Sign in to continue →
         </button>
       )}
@@ -214,16 +206,32 @@ function Reply({
   );
 }
 
+// Persist only the guest draft supplied by a sign-in event.
+function saveGuestChat(message: string, plan: string, turns: Turn[]) {
+  sessionStorage.setItem(
+    "chatDraft",
+    JSON.stringify({ message, plan, turns, time: Date.now() }),
+  );
+  resumeAfterLogin("/chat");
+}
+
 export default function Chat() {
   const router = useRouter();
   const { profile } = useSession();
-  const { plans: catalogPlans } = useCatalog();
+  const { plans: catalogPlans, status } = useCatalog();
   const planNames = catalogPlans.map((p) => p.name);
-  const questions = buildQuestions(planNames);
   const token = profile ? "session" : "";
   const [panel, show] = useState<Panel | null>(null);
   const [draft, write] = useState(""),
-    [plan, select] = useState("All plans");
+    [requestedPlan, select] = useState("All plans");
+  const plan = planNames.includes(requestedPlan) ? requestedPlan : "All plans";
+  const waitingForPlan = requestedPlan !== "All plans" && !planNames.length;
+  const [first, setFirst] = useState("");
+  const [second, setSecond] = useState("");
+  const left = planNames.includes(first) ? first : planNames[0];
+  const others = planNames.filter((name) => name !== left);
+  const right = others.includes(second) ? second : others[0];
+  const questions = buildQuestions([left, right]);
   const [turns, setTurns] = useState<Turn[]>([]);
   const dialog = useRef<HTMLDialogElement>(null),
     input = useRef<HTMLTextAreaElement>(null);
@@ -271,21 +279,8 @@ export default function Chat() {
   useEffect(() => {
     if (turns.length) window.scrollTo(0, document.body.scrollHeight);
   }, [turns]);
-  // Only guest conversations are carried across an explicit sign-in.
-  function saveGuestChat(message: string) {
-    sessionStorage.setItem(
-      "chatDraft",
-      JSON.stringify({
-        message,
-        plan,
-        turns: token ? [] : turns,
-        time: Date.now(),
-      }),
-    );
-    resumeAfterLogin("/chat");
-  }
   async function send(message: string) {
-    if (!message.trim() || busy) return;
+    if (!message.trim() || busy || waitingForPlan) return;
     show(null);
     write("");
     const context = questionContext(message, plan, turns, planNames);
@@ -306,7 +301,7 @@ export default function Chat() {
     } catch (e) {
       if (id !== session.current) return;
       if (e instanceof Expired) {
-        saveGuestChat(message);
+        saveGuestChat(message, plan, token ? [] : turns);
         location.replace("/login");
 
         return;
@@ -315,7 +310,7 @@ export default function Chat() {
     }
   }
   function login(message: string) {
-    saveGuestChat(message);
+    saveGuestChat(message, plan, token ? [] : turns);
     router.push("/login");
   }
   if (profile === undefined) return <SessionStatus />;
@@ -365,7 +360,7 @@ export default function Chat() {
                     {result ? (
                       <Reply
                         result={result}
-                        login={token ? undefined : () => login(message)}
+                        onLogin={token ? undefined : () => login(message)}
                         support={() => router.push("/support")}
                       />
                     ) : error ? (
@@ -437,7 +432,7 @@ export default function Chat() {
             <button
               aria-label="Send question"
               className="send"
-              disabled={busy || !draft.trim()}
+              disabled={busy || !draft.trim() || waitingForPlan}
             >
               <ArrowUp size={23} />
             </button>
@@ -446,7 +441,14 @@ export default function Chat() {
         {!active && (
           <div className="suggestions">
             {questions.map(([Icon, title]) => (
-              <button key={title} onClick={() => show(title)}>
+              <button
+                key={title}
+                disabled={title === "Compare plans" && !right}
+                onClick={() => {
+                  if (title === "Compare plans") setFirst(plan);
+                  show(title);
+                }}
+              >
                 <Icon />
                 {title}
               </button>
@@ -473,6 +475,22 @@ export default function Chat() {
           {panel && panel !== "Plan filter" && (
             <>
               <h2>{panel}</h2>
+              {panel === "Compare plans" && (
+                <div className="quote-inputs">
+                  <label>
+                    First plan
+                    <select value={left} onChange={(e) => setFirst(e.target.value)}>
+                      {planNames.map((name) => <option key={name}>{name}</option>)}
+                    </select>
+                  </label>
+                  <label>
+                    Second plan
+                    <select value={right} onChange={(e) => setSecond(e.target.value)}>
+                      {others.map((name) => <option key={name}>{name}</option>)}
+                    </select>
+                  </label>
+                </div>
+              )}
               {questions
                 .find(([, title]) => title === panel)?.[2]
                 .map((question) => (
@@ -494,6 +512,7 @@ export default function Chat() {
           {panel === "Plan filter" && (
             <>
               <h2>Ask about</h2>
+              {status}
               {["All plans", ...planNames].map((p) => (
                 <button
                   key={p}

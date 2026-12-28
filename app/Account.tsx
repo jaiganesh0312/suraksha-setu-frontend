@@ -178,23 +178,10 @@ function Plans({ signed, member }: { signed: boolean; member?: string }) {
           have a {p.ped}-month wait. Co-payment is {p.copay}%. Room limit is{" "}
           {p.room}.
         </p>
-        <details>
-          <summary>Waiting periods and exclusions · §§4.5–7</summary>
-          <p>
-            Illnesses have a 30-day initial wait. Accidents are exempt.{" "}
-            {p.maternity
-              ? "Maternity is covered up to " +
-                money(p.maternity) +
-                " after 24 months."
-              : "Maternity is excluded."}
-          </p>
-          <p>
-            Cosmetic surgery and dental treatment are excluded unless needed
-            after an accident. Other exclusions include self-inflicted injuries,
-            adventure sports injuries, treatment outside India, spectacles,
-            contact lenses and hearing aids.
-          </p>
-        </details>
+        <p>
+          This demo uses sample prices and benefits. Check the policy wording
+          for waiting periods, exclusions and other limits.
+        </p>
         <p>
           <button className="link" onClick={() => ask(p.name)}>
             Ask about this plan
@@ -236,8 +223,8 @@ function Plans({ signed, member }: { signed: boolean; member?: string }) {
     <section>
       <h2>Explore plans</h2>
       <p>
-        Each plan covers one adult. Enter your age at the policy start date to
-        check eligibility and yearly premiums.
+        Enter your age at the policy start date to see sample eligibility and
+        premiums for this demo. Check the wording for full terms.
       </p>
       {signed && owned?.length ? (
         <p className="existing">
@@ -294,13 +281,13 @@ function Plans({ signed, member }: { signed: boolean; member?: string }) {
                 for {money(p.si)} cover · {p.copay}% co-payment · {p.ped} months
                 for pre-existing conditions ·{" "}
                 {p.maternity
-                  ? money(p.maternity) + " maternity after 24 months"
+                  ? money(p.maternity) + " maternity benefit"
                   : "No maternity cover"}
               </p>
             ))}
           <p>
             A lower co-payment reduces your share of an admissible claim.
-            Compare the waiting period as well as the premium. §§3–6, 11
+            Compare the waiting period as well as the premium.
           </p>
         </details>
       )}
@@ -338,8 +325,7 @@ function Plans({ signed, member }: { signed: boolean; member?: string }) {
                       : billing.count +
                         " payments · " +
                         money(total - premium) +
-                        " extra per year"}{" "}
-                    · §11
+                        " extra per year"}
                   </p>
                   {eligible && billing.count > 1 && (
                     <details>
@@ -360,12 +346,12 @@ function Plans({ signed, member }: { signed: boolean; member?: string }) {
               )}
               <dl>
                 {Object.entries({
-                  "Entry age · §2": p.min_age + "–" + p.max_age,
-                  "Annual cover · §3": money(p.si),
-                  "Room rent · §4.1": p.room,
-                  "Ambulance · §4.3": money(p.ambulance),
-                  "Pre-existing conditions · §5": p.ped + " months",
-                  "Co-payment · §6": p.copay + "%",
+                  "Entry age": p.min_age + "–" + p.max_age,
+                  "Annual cover": money(p.si),
+                  "Room rent": p.room,
+                  "Ambulance": money(p.ambulance),
+                  "Pre-existing conditions": p.ped + " months",
+                  "Co-payment": p.copay + "%",
                 }).map(([key, value]) => (
                   <div key={key}>
                     <dt>{key}</dt>

@@ -54,8 +54,7 @@ export default function Landing() {
         ))}
       </div>
       <p className="source">
-        Published health insurance policy wordings · Policy Schedule &amp;
-        Benefits
+        Fictional plans with sample prices for test checkout
       </p>
     </main>
   );
