@@ -1,5 +1,5 @@
-import Portal from "../Portal";
-export const metadata = { title: "Overview · SurakshaSetu" };
+import { redirect } from "next/navigation";
+
 export default function Page() {
-  return <Portal page="dashboard" />;
+  redirect("/policies");
 }

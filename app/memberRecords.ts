@@ -3,6 +3,16 @@ import { request, Expired, signInAgain } from "./api";
 
 import type { Member } from "./Portal";
 
+export type Payment = {
+  plan_name: string;
+  id: string;
+  policy_id: string;
+  amount: number;
+  status: string;
+  paid_on: string | null;
+  installment_no: number;
+};
+
 type Records = {
   tickets: Member["tickets"];
   unavailable: string[];
@@ -47,14 +57,7 @@ type Records = {
     admitted_on: string;
     note: string;
   }[];
-  payments: {
-    id: string;
-    policy_id: string;
-    amount: number;
-    status: string;
-    paid_on: string;
-    installment_no: number;
-  }[];
+  payments: Payment[];
   summaries: {
     frequency: string;
     policy_id: string;
@@ -88,8 +91,8 @@ const endpoints = {
 } as const;
 type Resource = keyof typeof endpoints;
 const pages: Record<string, Resource[]> = {
-  dashboard: ["pending", "policies", "installments", "payments", "claims"],
-  policies: ["pending", "policies"],
+  payment: ["payments"],
+  policies: ["pending", "policies", "installments"],
   profile: ["pending", "policies"],
   plans: ["pending", "policies"],
   claims: ["claims", "policies"],
@@ -97,7 +100,11 @@ const pages: Record<string, Resource[]> = {
   payments: ["pending", "policies", "payments"],
   support: ["tickets", "pending", "policies", "claims", "payments"],
 };
-export function useMemberRecords(page: string, enabled: boolean) {
+export function useMemberRecords(
+  page: string,
+  enabled: boolean,
+  paymentId?: string,
+) {
   const [data, setData] = useState<Partial<Records>>({});
   const [errors, setErrors] = useState<Resource[]>([]);
   const [offsets, setOffsets] = useState<Partial<Record<Resource, number>>>({});
@@ -143,6 +150,16 @@ export function useMemberRecords(page: string, enabled: boolean) {
           }
           pending = result.pending;
         }
+        if (id === "payments" && paymentId) {
+          const match = result.payments.find(
+            (p: Payment) => p.id === paymentId,
+          );
+          if (!match && result.next_offset > offset)
+            return fetchRecord(id, result.next_offset);
+          setData({ payments: match ? [match] : [] });
+          setErrors([]);
+          return;
+        }
         const { next_offset, ...fields } = result;
         if (id === "tickets") delete fields.member;
         setOffsets((prev) => ({ ...prev, [id]: next_offset }));
@@ -183,7 +200,7 @@ export function useMemberRecords(page: string, enabled: boolean) {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [page, enabled]);
+  }, [page, enabled, paymentId]);
   return {
     data,
     errors,

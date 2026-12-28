@@ -2,6 +2,8 @@
 import { useMemberRecords } from "./memberRecords";
 import { useSession, SessionStatus } from "./Shell";
 
+import { date } from "./recordDate";
+import PaymentDetails from "./PaymentDetails";
 import Pay from "./Pay";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -9,7 +11,6 @@ import {
   CalendarDays,
   FileHeart,
   Headphones,
-  LayoutDashboard,
   Receipt,
   ShieldCheck,
   UserRound,
@@ -36,7 +37,6 @@ export type Member = {
   tickets: Ticket[];
 };
 const sections = [
-  ["dashboard", "Overview", LayoutDashboard],
   ["policies", "Policies", ShieldCheck],
   ["claims", "Claims", FileHeart],
   ["installments", "Installments", CalendarDays],
@@ -44,23 +44,12 @@ const sections = [
   ["support", "Support", Headphones],
   ["profile", "Profile", UserRound],
 ] as const;
-function date(day: string) {
-  return day
-    ? new Date(day.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IN", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
-}
 function Table({
   columns,
   rows,
-  ids,
   limit = 10,
 }: {
   columns: string[];
-  ids?: string[];
   limit?: number;
   rows: (React.ReactNode[] | (() => React.ReactNode[]))[];
 }) {
@@ -68,27 +57,6 @@ function Table({
   const last = Math.max(0, Math.ceil(rows.length / limit) - 1);
   const current = Math.min(index, last);
   const offset = current * limit;
-  const opened = useRef("");
-  useEffect(() => {
-    if (!ids) return;
-    const reference = location.hash.slice(1);
-    const target = ids.indexOf(reference);
-    if (target < 0 || opened.current === reference) return;
-    const frame = requestAnimationFrame(() => {
-      const destination = Math.floor(target / limit);
-      if (destination !== current) {
-        move(destination);
-        return;
-      }
-      const element = document.getElementById(reference);
-      if (element instanceof HTMLDetailsElement) {
-        opened.current = reference;
-        element.open = true;
-        element.scrollIntoView({ block: "center" });
-      }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [ids, limit, current]);
   return rows.length ? (
     <>
       <div className="scroll">
@@ -146,7 +114,13 @@ function Table({
     </p>
   );
 }
-export default function Portal({ page }: { page: string }) {
+export default function Portal({
+  page,
+  paymentId,
+}: {
+  page: string;
+  paymentId?: string;
+}) {
   const { profile } = useSession();
   const {
     data,
@@ -156,7 +130,7 @@ export default function Portal({ page }: { page: string }) {
     refreshStatus,
     refreshPayments,
     nextPages,
-  } = useMemberRecords(page, !!profile);
+  } = useMemberRecords(page, !!profile, paymentId);
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [topic, setTopic] = useState("claim");
@@ -195,7 +169,6 @@ export default function Portal({ page }: { page: string }) {
     if (element instanceof HTMLDetailsElement) element.open = true;
     element.scrollIntoView({ block: "center" });
   }, [data]);
-  const overview = page === "dashboard";
   useEffect(() => {
     if (profile === null) signInAgain();
   }, [profile]);
@@ -275,7 +248,9 @@ export default function Portal({ page }: { page: string }) {
           {sections.map(([id, label, Icon]) => (
             <Link
               key={id}
-              aria-current={id === page ? "page" : undefined}
+              aria-current={
+                id === (paymentId ? "payments" : page) ? "page" : undefined
+              }
               onClick={() => toggle(false)}
               href={"/" + id}
             >
@@ -288,9 +263,8 @@ export default function Portal({ page }: { page: string }) {
       <section>
         <div className="heading">
           <h2>
-            {overview
-              ? "Welcome" +
-                (member.name ? ", " + member.name.split(" ")[0] : "")
+            {paymentId
+              ? "Payment details"
               : sections.find(([id]) => id === page)?.[1]}
           </h2>
           <Link href="/chat">Ask Setu</Link>
@@ -345,7 +319,7 @@ export default function Portal({ page }: { page: string }) {
             Couldn’t load {errorText}. <button onClick={retry}>Retry</button>
           </p>
         )}
-        {(overview || page === "policies") && (
+        {page === "policies" && (
           <>
             {!policies && !errors.includes("policies") && (
               <Loader label="Loading policies…" />
@@ -404,7 +378,7 @@ export default function Portal({ page }: { page: string }) {
                   </section>
                   <div>
                     <small>{p.frequency.replace("_", " ")} billing</small>
-                    {overview && bill && bill.outstanding === 0 ? (
+                    {bill && bill.outstanding === 0 ? (
                       <>
                         <h3>Paid in full</h3>
                         <p>
@@ -416,7 +390,7 @@ export default function Portal({ page }: { page: string }) {
                         </p>
                         <Link href="/payments">Payment history</Link>
                       </>
-                    ) : overview && bill ? (
+                    ) : bill ? (
                       <>
                         <h3>{money(bill.due_now)} due now</h3>
                         <p>
@@ -444,7 +418,7 @@ export default function Portal({ page }: { page: string }) {
                         Review due dates, payments and outstanding balances.
                       </p>
                     )}
-                    {(!overview || bill?.outstanding !== 0) && (
+                    {bill?.outstanding !== 0 && (
                       <Link href={"/installments#" + p.id}>
                         {bill?.due_now ? "Review and pay" : "View installments"}
                       </Link>
@@ -455,13 +429,12 @@ export default function Portal({ page }: { page: string }) {
             })}
           </>
         )}
-        {!overview &&
-          ["claims", "installments", "payments"].includes(page) &&
+        {["claims", "installments", "payments"].includes(page) &&
           !errors.length &&
           !Object.keys(data).some(
             (key) => key !== "pending" && key !== "policies",
           ) && <Loader label="Loading records…" />}
-        {(overview || page === "claims") && claims && (
+        {page === "claims" && claims && (
           <article>
             <h3>Claims</h3>
             <Table
@@ -474,7 +447,6 @@ export default function Portal({ page }: { page: string }) {
                 "Status",
                 "Note",
               ]}
-              limit={overview ? 5 : 10}
               rows={claims.map((c) => () => [
                 c.id,
                 <Link key={c.id} href={"/policies#" + c.policy_id}>
@@ -554,7 +526,11 @@ export default function Portal({ page }: { page: string }) {
                     <p role="status">
                       Payment confirmed · {money(receipt.amount)} for
                       installment {receipt.number}.{" "}
-                      <Link href={"/payments#" + receipt.reference}>
+                      <Link
+                        href={
+                          "/payments/" + encodeURIComponent(receipt.reference)
+                        }
+                      >
                         View receipt
                       </Link>
                     </p>
@@ -624,7 +600,7 @@ export default function Portal({ page }: { page: string }) {
               </article>
             );
           })}
-        {(overview || page === "payments") &&
+        {page === "payments" &&
           data.reviews?.map((r) => (
             <article key={r.payment_id} id={"review-" + r.reference}>
               <h3>
@@ -650,7 +626,17 @@ export default function Portal({ page }: { page: string }) {
               )}
             </article>
           ))}
-        {(overview || page === "payments") && payments && (
+        {paymentId &&
+          !errors.length &&
+          (payments ? (
+            <PaymentDetails
+              payment={payments[0]}
+              support={help("installment", paymentId, "Get payment help")}
+            />
+          ) : (
+            <Loader label="Loading payment…" />
+          ))}
+        {page === "payments" && payments && (
           <article>
             <h3>Payment history</h3>
             <Table
@@ -660,23 +646,23 @@ export default function Portal({ page }: { page: string }) {
                 "Installment",
                 "Amount",
                 "Status",
-                "Reference",
+                "Details",
               ]}
-              limit={overview ? 5 : 10}
-              ids={payments.map((p) => p.id)}
               rows={payments.map((p) => () => [
                 date(p.paid_on),
-                <Link key={p.id} href={"/installments#" + p.policy_id}>
-                  {label(p.policy_id)}
+                <Link key="policy" href={"/installments#" + p.policy_id}>
+                  {p.plan_name}
                 </Link>,
                 p.installment_no,
                 money(p.amount),
                 p.status,
-                <details key={p.id} id={p.id}>
-                  <summary>Details · {p.id.slice(-6)}</summary>
-                  <p>{p.id}</p>
-                  {help("installment", p.id, "Get payment help")}
-                </details>,
+                <Link
+                  key="payment"
+                  href={"/payments/" + encodeURIComponent(p.id)}
+                  aria-label={`View payment details for ${p.plan_name}, installment ${p.installment_no}`}
+                >
+                  View details →
+                </Link>,
               ])}
             />
           </article>

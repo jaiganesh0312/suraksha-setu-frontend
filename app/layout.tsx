@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import Loading from "./loading";
 import "@fontsource-variable/inter/index.css";
 import "./globals.css";
 import Shell from "./Shell";
@@ -17,7 +19,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         />
       </head>
       <body>
-        <Shell>{children}</Shell>
+        <Suspense fallback={<Loading />}>
+          <Shell>{children}</Shell>
+        </Suspense>
       </body>
     </html>
   );

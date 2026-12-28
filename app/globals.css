@@ -1707,3 +1707,30 @@ footer a {
 .policy-comparison td::before {
   content: none;
 }
+
+.payment-detail { max-width: 680px; }
+.receipt-back, .payment-detail .primary, .receipt-total .status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.receipt-total, .receipt-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 24px 0;
+}
+.receipt-total {
+  justify-content: space-between;
+  background: var(--wash);
+  border-left: 4px solid var(--accent);
+  padding: 22px;
+}
+.receipt-total strong {
+  display: block;
+  font-size: 32px;
+  letter-spacing: -.04em;
+}
+.payment-detail dd { overflow-wrap: anywhere; min-width: 0; }
+.payment-detail dt { flex-shrink: 0; color: var(--muted); }

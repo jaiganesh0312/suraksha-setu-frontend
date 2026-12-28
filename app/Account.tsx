@@ -109,7 +109,9 @@ function Plans({ signed, member }: { signed: boolean; member?: string }) {
         <p>Your first payment is confirmed.</p>
         <p>
           <Link href="/policies">View policy</Link> ·{" "}
-          <Link href={"/payments#" + paid.reference}>View payment receipt</Link>{" "}
+          <Link href={"/payments/" + encodeURIComponent(paid.reference)}>
+            View payment receipt
+          </Link>{" "}
           · <Link href="/installments">View schedule</Link>
         </p>
         <button

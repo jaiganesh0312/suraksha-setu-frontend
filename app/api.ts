@@ -96,6 +96,7 @@ export function resumeAfterLogin(
 export function returnDestination() {
   const path = sessionStorage.getItem("returnTo") || "";
   sessionStorage.removeItem("returnTo");
+  if (/^\/payments\/[\w-]+$/.test(path)) return path;
   if (/^\/plans\?review=[\w-]+$/.test(path)) return path;
   return /^\/(plans|policies|claims|dashboard|installments|payments|support|profile|chat)(#[\w-]+)?$/.test(
     path,
