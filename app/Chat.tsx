@@ -21,6 +21,48 @@ import { useRouter } from "next/navigation";
 import { Expired, request, resumeAfterLogin } from "./api";
 import { useCatalog } from "./catalog";
 
+import { answerBlocks } from "./answerBlocks";
+
+function AnswerText({ text }: { text: string }) {
+  return answerBlocks(text).map((part, index) =>
+    typeof part === "string" ? (
+      <p key={index} style={{ whiteSpace: "pre-wrap" }}>
+        {part}
+      </p>
+    ) : (
+      <div
+        className="policy-comparison"
+        key={index}
+        tabIndex={0}
+        role="region"
+        aria-label="Plan comparison"
+      >
+        <table>
+          <thead>
+            <tr>
+              {part.headers.map((header, i) => (
+                <th scope="col" key={i}>
+                  {header}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {part.rows.map(([plan, ...terms], i) => (
+              <tr key={i}>
+                <th scope="row">{plan}</th>
+                {terms.map((cell, j) => (
+                  <td key={j}>{cell}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ),
+  );
+}
+
 function buildQuestions(sample: string[]) {
   return [
     [
@@ -177,7 +219,7 @@ function Reply({
 }) {
   return (
     <>
-      <p>{r.answer}</p>
+      <AnswerText text={r.answer} />
       {r.history_error && (
         <p role="alert">
           This reply could not be saved. Your answer is still available here.
@@ -394,9 +436,9 @@ export default function Chat() {
                           </button>
                         </p>
                       ) : partial ? (
-                        <p aria-busy="true" style={{ whiteSpace: "pre-wrap" }}>
-                          {partial}
-                        </p>
+                        <div aria-busy="true">
+                          <AnswerText text={partial} />
+                        </div>
                       ) : (
                         <Loader compact label="Checking…" />
                       )}

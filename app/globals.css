@@ -1660,3 +1660,50 @@ footer a {
   margin: 16px 0;
   font-size: 14px;
 }
+
+.policy-comparison {
+  overflow-x: auto;
+  margin: 1rem 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.policy-comparison table {
+  display: table;
+  min-width: 26rem;
+}
+.policy-comparison thead {
+  display: table-header-group;
+  position: static;
+  clip-path: none;
+  width: auto;
+  height: auto;
+}
+.policy-comparison tbody {
+  display: table-row-group;
+}
+.policy-comparison tr {
+  display: table-row;
+}
+.policy-comparison :is(th, td) {
+  display: table-cell;
+  text-align: left;
+  vertical-align: top;
+  padding: 12px;
+  white-space: normal;
+  line-height: 1.55;
+  border-bottom: 1px solid var(--line);
+}
+.policy-comparison th {
+  color: var(--ink);
+  font-weight: 600;
+}
+.policy-comparison tbody th {
+  background: transparent;
+  width: 28%;
+}
+.policy-comparison tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.policy-comparison td::before {
+  content: none;
+}
