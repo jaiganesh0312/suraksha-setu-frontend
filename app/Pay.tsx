@@ -153,7 +153,68 @@ export default function Pay({
       clearTimeout(timer);
     };
   }, [phase, payment]);
+  // A signed capture can reach the ledger before (or without) the SDK callback.
+  const [openedReceipt, setOpenedReceipt] = useState("");
+  const watched =
+    phase === "opening"
+      ? openedReceipt
+      : phase === "pending" || phase === "unconfirmed"
+        ? payment?.receipt
+        : undefined;
+  useEffect(() => {
+    if (!watched) return;
+    const receipt = watched;
+    const attempt = generation.current;
+    const controller = new AbortController();
+    const current = () =>
+      !controller.signal.aborted &&
+      attempt === generation.current &&
+      (phase !== "opening" || activeCheckout.current !== null);
+    let timer: number;
+    async function check(remaining: number) {
+      if (!current()) return;
+      try {
+        const { payment: record } = await request(
+          "me/payments/" + encodeURIComponent(receipt),
+          "session",
+          undefined,
+          undefined,
+          controller.signal,
+        );
+        if (!current()) return;
+        if (
+          record?.id === receipt &&
+          record.status === "paid" &&
+          record.amount === amount
+        ) {
+          generation.current++;
+          const checkout = activeCheckout.current;
+          activeCheckout.current = null;
+          setPhase("paid");
+          resolved(true, receipt);
+          checkout?.close();
+          return;
+        }
+      } catch (error) {
+        if (!current()) return;
+        if (error instanceof Expired) {
+          notifyExpiry();
+          return;
+        }
+        // The ledger returns 404 until the webhook is applied.
+      }
+      if (remaining > 1)
+        timer = window.setTimeout(() => check(remaining - 1), 5000);
+    }
+    timer = window.setTimeout(() => check(24), 8000);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [watched, phase, amount]);
+
   async function open() {
+    setOpenedReceipt("");
     const attempt = ++generation.current;
     setPhase("opening");
     setError("");
@@ -223,6 +284,7 @@ export default function Pay({
         setError("Payment failed. Check payment history before trying again.");
         onRefresh();
       });
+      setOpenedReceipt(receipt);
       checkout.open();
     } catch (e) {
       if (attempt !== generation.current) return;
