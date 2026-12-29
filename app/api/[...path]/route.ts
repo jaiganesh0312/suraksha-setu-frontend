@@ -181,6 +181,7 @@ async function proxy(
   if (download && response?.ok && mediaType === "application/pdf") {
     return new Response(response.body, {
       headers: {
+        "Content-Security-Policy": "sandbox",
         "Content-Type": "application/pdf",
         "Cache-Control": "private, no-store",
         "Content-Disposition":
@@ -256,7 +257,7 @@ async function proxy(
     }
   }
   const retryAfter = response?.headers.get("Retry-After");
-  if (route === "auth/email/otp" && response?.status === 429 && retryAfter)
+  if (response?.status === 429 && retryAfter)
     result.headers.set("Retry-After", retryAfter);
   if (access)
     result.cookies.set("setu", access, {

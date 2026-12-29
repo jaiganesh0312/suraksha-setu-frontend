@@ -39,7 +39,7 @@ function AccessForm({ register }: { register: boolean }) {
   const [wait, setWait] = useState(0);
   useEffect(() => {
     if (!wait) return;
-    const timer = setTimeout(() => setWait((n) => n - 1), 1000);
+    const timer = setTimeout(() => setWait((n) => Math.max(0, n - 1)), 1000);
     return () => clearTimeout(timer);
   }, [wait]);
   async function submit(resend = false) {
@@ -159,6 +159,7 @@ function AccessForm({ register }: { register: boolean }) {
                 variant="link"
                 disabled={busy}
                 onClick={() => {
+                  setWait(0);
                   setSent(false);
                   setCode("");
                   setError("");

@@ -90,6 +90,7 @@ test("document downloads preserve the authenticated PDF stream and prevent cachi
     const res = await GET(req, { params: Promise.resolve({ path }) });
     assert.equal(await res.text(), "%PDF-1.7");
     assert.equal(res.headers.get("content-type"), "application/pdf");
+    assert.equal(res.headers.get("content-security-policy"), "sandbox");
     assert.match(res.headers.get("cache-control"), /no-store/);
     assert.match(res.headers.get("content-disposition"), /^attachment/);
   }
@@ -205,4 +206,18 @@ test("payment detail is a single authenticated read with no owner parameter", as
   assert.equal((await get("?customer_id=other")).status, 422);
   assert.equal((await get("")).status, 200);
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("all rate limited calls retain server retry timing", async (t) => {
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json(
+      { detail: "Slow down" },
+      { status: 429, headers: { "Retry-After": "17" } },
+    ),
+  );
+  for (const path of ["auth/email/otp", "auth/email/access", "chat"]) {
+    const response = await post(path);
+    assert.equal(response.status, 429);
+    assert.equal(response.headers.get("retry-after"), "17");
+  }
 });

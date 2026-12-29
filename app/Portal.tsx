@@ -800,9 +800,16 @@ export default function Portal({
             />
           </article>
         )}
-        {nextPages.map(({ label, load }) => (
-          <button key={label} className="link" type="button" onClick={load}>
-            Load more {label}
+        {nextPages.map(({ label, load, loadingMore }) => (
+          <button
+            key={label}
+            className="link"
+            type="button"
+            disabled={loadingMore}
+            aria-busy={loadingMore}
+            onClick={load}
+          >
+            {loadingMore ? "Loading" : "Load more"} {label}
           </button>
         ))}
       </section>

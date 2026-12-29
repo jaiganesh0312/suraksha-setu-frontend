@@ -107,6 +107,9 @@ export function useMemberRecords(
 ) {
   const [data, setData] = useState<Partial<Records>>({});
   const [errors, setErrors] = useState<Resource[]>([]);
+  const [loadingMore, setLoadingMore] = useState<
+    Partial<Record<Resource, boolean>>
+  >({});
   const [offsets, setOffsets] = useState<Partial<Record<Resource, number>>>({});
   const more = useRef<(id: Resource, offset: number) => void>(() => {});
   const load = useRef<(keys: Resource[]) => void>(() => {});
@@ -129,6 +132,7 @@ export function useMemberRecords(
     async function fetchRecord(id: Resource, offset = 0): Promise<void> {
       const version = (versions.get(id) ?? 0) + 1;
       versions.set(id, version);
+      if (offset) setLoadingMore((prev) => ({ ...prev, [id]: true }));
       try {
         const path =
           id === "payments" && paymentId
@@ -159,6 +163,8 @@ export function useMemberRecords(
         }
         const { next_offset, ...fields } = result;
         if (id === "tickets") delete fields.member;
+        if (Object.values(fields).some((value) => !Array.isArray(value)))
+          throw new Error("Invalid records.");
         setOffsets((prev) => ({ ...prev, [id]: next_offset }));
         setData((prev) => {
           if (!offset) return { ...prev, ...fields };
@@ -183,6 +189,10 @@ export function useMemberRecords(
         if (e instanceof Expired) notifyExpiry();
         setErrors((prev) => (prev.includes(id) ? prev : [...prev, id]));
       } finally {
+        if (active && versions.get(id) === version)
+          setLoadingMore((prev) =>
+            prev[id] ? { ...prev, [id]: false } : prev,
+          );
         if (id === "pending" && versions.get(id) === version) schedule();
       }
     }
@@ -209,7 +219,13 @@ export function useMemberRecords(
     nextPages: pages[page].flatMap((id) => {
       const offset = offsets[id];
       return offset
-        ? [{ label: endpoints[id][1], load: () => more.current(id, offset) }]
+        ? [
+            {
+              loadingMore: !!loadingMore[id],
+              label: endpoints[id][1],
+              load: () => more.current(id, offset),
+            },
+          ]
         : [];
     }),
     errorText: errors.map((k) => endpoints[k][1]).join(", "),

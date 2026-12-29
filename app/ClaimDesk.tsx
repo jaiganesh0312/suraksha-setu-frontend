@@ -2,6 +2,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import { FileDownload } from "./DocumentDownload";
+import { approval } from "./portalChecks";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -398,10 +399,12 @@ function ChangeForm({
   const [action, set] = useState("");
   const [clause, choose] = useState("");
   const [parts, edit] = useState<{ reason: string; amount: number }[]>([]);
-  const amount = item.billed - parts.reduce((total, d) => total + d.amount, 0);
-  const invalid =
-    action === "approve" &&
-    (amount <= 0 || !Number.isSafeInteger(amount) || amount > item.remaining);
+  const { amount, valid, validParts } = approval(
+    item.billed,
+    item.remaining,
+    parts,
+  );
+  const invalid = action === "approve" && !valid;
   const decision = action === "approve" || action === "reject";
   return (
     <>
@@ -477,7 +480,20 @@ function ChangeForm({
                       required
                       type="number"
                       min={1}
-                      max={Math.max(0, amount + d.amount - 1)}
+                      max={Math.max(
+                        1,
+                        item.billed -
+                          1 -
+                          parts.reduce(
+                            (sum, part, index) =>
+                              index !== i &&
+                              Number.isSafeInteger(part.amount) &&
+                              part.amount > 0
+                                ? sum + part.amount
+                                : sum,
+                            0,
+                          ),
+                      )}
                       value={d.amount || ""}
                       onChange={(e) =>
                         edit(
@@ -509,8 +525,9 @@ function ChangeForm({
               </button>
               {invalid ? (
                 <p role="alert">
-                  The approved amount must be positive and within the remaining
-                  cover. Adjust deductions or choose another action.
+                  {validParts
+                    ? "The approved amount must be positive and within the remaining cover. Adjust deductions or choose another action."
+                    : "Enter a positive whole rupee amount for each deduction."}
                 </p>
               ) : (
                 <strong>

@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Download } from "lucide-react";
+import { matchesFile } from "./portalChecks";
 import { notifyExpiry } from "./api";
 
 const labels = {
@@ -80,13 +81,7 @@ export function FileDownload({
       if (!response.ok || !ext) throw new Error();
       const blob = await response.blob();
       const bytes = new Uint8Array(await blob.slice(0, 8).arrayBuffer());
-      const signature =
-        ext === "pdf"
-          ? [37, 80, 68, 70, 45]
-          : ext === "png"
-            ? [137, 80, 78, 71, 13, 10, 26, 10]
-            : [255, 216, 255];
-      if (!signature.every((byte, i) => bytes[i] === byte)) throw new Error();
+      if (!matchesFile(ext, bytes)) throw new Error();
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;

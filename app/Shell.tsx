@@ -17,6 +17,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { sessionTransition } from "./portalChecks";
 import Brand from "./Brand";
 import Loader from "./Loader";
 import type { Member } from "./Portal";
@@ -144,6 +145,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     setProofs((prev) => ({ ...prev, [key]: value }));
   }
   const [profile, setProfile] = useState<Member | null>();
+  const [checking, setChecking] = useState(false);
   const [locked, lock] = useState(false);
   const identity = useRef<string | null | undefined>(undefined);
   const [failure, fail] = useState("");
@@ -154,8 +156,12 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     function updateSession(data: Member | null) {
       if (!active) return;
       const current = data?.member.email ?? data?.member.phone ?? null;
-      if (identity.current !== undefined && identity.current !== current) {
-        if (!data) {
+      const transition = sessionTransition(identity.current, current);
+      if (transition !== "accept") {
+        if (transition === "lock") {
+          fail(
+            "You’re still signed out. Sign in with the same account and check again.",
+          );
           lock(true);
           return;
         }
@@ -171,6 +177,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     function refresh() {
       if (loading || document.hidden) return;
       loading = true;
+      setChecking(true);
+      fail("");
       request("me/profile", "session")
         .then(updateSession)
         .catch((e) => {
@@ -181,6 +189,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         })
         .finally(() => {
           loading = false;
+          if (active) setChecking(false);
         });
     }
     check.current = refresh;
@@ -225,9 +234,19 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <a className="primary" href="/login" target="_blank" rel="noopener">
             Sign in
           </a>{" "}
-          <button className="link" onClick={retry}>
-            Check session
+          <button className="link" disabled={checking} onClick={retry}>
+            {checking ? "Checking…" : "Check session"}
           </button>
+          <div role="status">
+            {checking ? (
+              <Loader compact label="Checking your session…" />
+            ) : (
+              failure
+            )}
+          </div>
+          <p>
+            <a href="/login">Sign in here and discard this draft</a>
+          </p>
         </main>
       )}
       <div
