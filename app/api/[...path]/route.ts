@@ -257,7 +257,7 @@ async function proxy(
     }
   }
   const retryAfter = response?.headers.get("Retry-After");
-  if (response?.status === 429 && retryAfter)
+  if ((response?.status === 429 || response?.status === 503) && retryAfter)
     result.headers.set("Retry-After", retryAfter);
   if (access)
     result.cookies.set("setu", access, {

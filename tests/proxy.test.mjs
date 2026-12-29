@@ -221,3 +221,15 @@ test("all rate limited calls retain server retry timing", async (t) => {
     assert.equal(response.headers.get("retry-after"), "17");
   }
 });
+
+test("chat forwards retry timing while a public answer is in progress", async (t) => {
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json(
+      { detail: "This answer is still being prepared. Please retry." },
+      { status: 503, headers: { "Retry-After": "5" } },
+    ),
+  );
+  const response = await post("chat");
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("retry-after"), "5");
+});
