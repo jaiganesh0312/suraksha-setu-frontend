@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
+import { FileDownload } from "./DocumentDownload";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -9,7 +11,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import type { Records } from "./memberRecords";
-import { request, Expired, signInAgain, money } from "./api";
+import { request, Expired, notifyExpiry, signInAgain, money } from "./api";
 import { date } from "./recordDate";
 import Loader from "./Loader";
 import { SessionStatus, useSession } from "./Shell";
@@ -69,11 +71,24 @@ const labels: Terms = {
   approved: "Approved · settlement pending",
   appealed: "Appeal submitted",
 };
+function useClaimSelection(allowNew = false) {
+  const raw = useSearchParams().get("claim") ?? "";
+  const selected =
+    (allowNew && raw === "new") || /^CLM-[a-f0-9]{32}$/.test(raw) ? raw : "";
+  function select(id: string) {
+    const url = new URL(location.href);
+    if (id) url.searchParams.set("claim", id);
+    else url.searchParams.delete("claim");
+    if (selected === "new") history.replaceState(null, "", url);
+    else history.pushState(null, "", url);
+  }
+  return [selected, select] as const;
+}
 function status(s: string) {
   return labels[s] || s.replaceAll("_", " ");
 }
 function message(e: unknown) {
-  if (e instanceof Expired) signInAgain();
+  if (e instanceof Expired) notifyExpiry();
   return e instanceof Error ? e.message : "Unable to complete request.";
 }
 function useRead<T>(path: string) {
@@ -214,17 +229,19 @@ async function pack(data: FormData) {
   );
 }
 function Send({
+  disabled = false,
   label,
   execute,
 }: {
   label: string;
+  disabled?: boolean;
   execute: (form: FormData) => Promise<void>;
 }) {
   const [busy, set] = useState(false),
     [error, fail] = useState("");
   async function submit(e: FormEvent<HTMLButtonElement>) {
     const form = e.currentTarget.form!;
-    if (!form.reportValidity()) return;
+    if (disabled || !form.reportValidity()) return;
     set(true);
     fail("");
     try {
@@ -240,7 +257,7 @@ function Send({
       {error && <p role="alert">{error}</p>}
       <button
         className="primary"
-        disabled={busy}
+        disabled={busy || disabled}
         type="button"
         onClick={submit}
       >
@@ -382,6 +399,9 @@ function ChangeForm({
   const [clause, choose] = useState("");
   const [parts, edit] = useState<{ reason: string; amount: number }[]>([]);
   const amount = item.billed - parts.reduce((total, d) => total + d.amount, 0);
+  const invalid =
+    action === "approve" &&
+    (amount <= 0 || !Number.isSafeInteger(amount) || amount > item.remaining);
   const decision = action === "approve" || action === "reject";
   return (
     <>
@@ -457,6 +477,7 @@ function ChangeForm({
                       required
                       type="number"
                       min={1}
+                      max={Math.max(0, amount + d.amount - 1)}
                       value={d.amount || ""}
                       onChange={(e) =>
                         edit(
@@ -486,10 +507,17 @@ function ChangeForm({
               >
                 + Add deduction
               </button>
-              <strong>
-                Approval amount {money(amount)} · {money(item.remaining)}{" "}
-                available
-              </strong>
+              {invalid ? (
+                <p role="alert">
+                  The approved amount must be positive and within the remaining
+                  cover. Adjust deductions or choose another action.
+                </p>
+              ) : (
+                <strong>
+                  Approval amount {money(amount)} · {money(item.remaining)}{" "}
+                  available
+                </strong>
+              )}
             </>
           )}
           {action === "settle" && (
@@ -514,6 +542,7 @@ function ChangeForm({
           )}
           {["respond", "appeal"].includes(action) && <Upload />}
           <Send
+            disabled={invalid}
             label={
               action === "approve" && parts.length
                 ? "Confirm partial approval"
@@ -661,19 +690,28 @@ function Case({
             <>
               <TermsList terms={c.terms} />
               {Object.keys(c.terms).length > 0 && (
-                <a href={"/api/me/cases/" + id + "/wording"}>
+                <FileDownload
+                  path={"me/cases/" + id + "/wording"}
+                  name={id + "-wording"}
+                  wording
+                >
                   Full wording · v{c.wording_version} (PDF)
-                </a>
+                </FileDownload>
               )}
             </>
           )}
           <h4>Documents</h4>
           <div className="claim-actions">
             {c.files.map((f) => (
-              <a key={f.id} href={"/api/me/cases/" + id + "/files/" + f.id}>
+              <FileDownload
+                key={f.id}
+                path={"me/cases/" + id + "/files/" + f.id}
+                name={id + "-" + f.id}
+                images
+              >
                 <Paperclip size={14} />
                 {f.category}
-              </a>
+              </FileDownload>
             ))}
           </div>
           {c.flags.map((f) => (
@@ -713,13 +751,16 @@ function Case({
               · {new Date(e.recorded_at).toLocaleString("en-IN")}
               {e.note && <p>{e.note}</p>}
               {["approve", "reject", "settle"].includes(e.action) && (
-                <a href={"/api/me/cases/" + id + "/letter/" + e.revision}>
+                <FileDownload
+                  path={"me/cases/" + id + "/letter/" + e.revision}
+                  name={id + "-letter-" + e.revision}
+                >
                   Download{" "}
                   {e.action === "settle"
                     ? "settlement receipt"
                     : "decision letter"}{" "}
                   (PDF)
-                </a>
+                </FileDownload>
               )}
             </div>
           ))}
@@ -737,7 +778,7 @@ export function ClaimDesk({
   claims: Records["claims"];
   refresh: () => void;
 }) {
-  const [selected, select] = useState("");
+  const [selected, select] = useClaimSelection(true);
   const { data, waiting, retry } = useRead<{
     role: string | null;
     updates: (Change & { id: string; plan_name: string })[];
@@ -767,6 +808,7 @@ export function ClaimDesk({
   if (selected)
     return (
       <Case
+        key={selected}
         id={selected}
         back={() => {
           select("");
@@ -799,7 +841,7 @@ export function ClaimDesk({
               {data.updates.map((u) => (
                 <button
                   className="claim-row"
-                  key={u.id}
+                  key={u.id + "-" + u.revision}
                   onClick={() => select(u.id)}
                 >
                   <span>
@@ -861,7 +903,7 @@ export function ClaimDesk({
 export function ReviewDesk() {
   const { profile } = useSession();
   const [offset, page] = useState(0),
-    [selected, select] = useState("");
+    [selected, select] = useClaimSelection();
   const { data, waiting, retry } = useRead<{
     role: string;
     stats: { status: string; total: number; billed: number }[];
@@ -883,7 +925,12 @@ export function ReviewDesk() {
           </button>
         </div>
         {selected ? (
-          <Case id={selected} back={() => select("")} changed={retry} />
+          <Case
+            key={selected}
+            id={selected}
+            back={() => select("")}
+            changed={retry}
+          />
         ) : !data ? (
           waiting
         ) : (

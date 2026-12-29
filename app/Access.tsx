@@ -1,7 +1,7 @@
 "use client";
 import Brand from "./Brand";
 import { useState, useEffect } from "react";
-import { returnDestination, request } from "./api";
+import { returnDestination, request, RateLimited } from "./api";
 import { useSession, SessionStatus } from "./Shell";
 import Loader from "./Loader";
 import Link from "next/link";
@@ -36,13 +36,21 @@ function AccessForm({ register }: { register: boolean }) {
     [code, setCode] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [wait, setWait] = useState(0);
+  useEffect(() => {
+    if (!wait) return;
+    const timer = setTimeout(() => setWait((n) => n - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
   async function submit(resend = false) {
+    if ((resend || !sent) && wait) return;
     setBusy(true);
     setError("");
     setNotice("");
     try {
       if (!sent || resend) {
         await request("auth/email/otp", "", { email });
+        setWait(60);
         setSent(true);
         setCode("");
         if (resend) setNotice("A new code has been sent.");
@@ -56,6 +64,7 @@ function AccessForm({ register }: { register: boolean }) {
         location.replace(returnDestination());
       }
     } catch (e) {
+      if (e instanceof RateLimited) setWait(e.seconds);
       setError((e as Error).message);
     } finally {
       setBusy(false);
@@ -140,10 +149,10 @@ function AccessForm({ register }: { register: boolean }) {
               <Button
                 variant="link"
                 type="button"
-                disabled={busy}
+                disabled={busy || wait > 0}
                 onClick={() => submit(true)}
               >
-                Resend code
+                {wait ? "Resend in " + wait + "s" : "Resend code"}
               </Button>
               <Button
                 type="button"
@@ -179,7 +188,7 @@ function AccessForm({ register }: { register: boolean }) {
         <Button
           type="submit"
           className="primary"
-          disabled={busy || (sent && code.length !== 6)}
+          disabled={busy || (sent ? code.length !== 6 : wait > 0)}
         >
           {busy ? (
             <Loader compact label={sent ? "Verifying…" : "Requesting code…"} />
@@ -189,6 +198,8 @@ function AccessForm({ register }: { register: boolean }) {
             ) : (
               "Verify and sign in"
             )
+          ) : wait ? (
+            "Request in " + wait + "s"
           ) : (
             "Request code"
           )}

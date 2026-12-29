@@ -1,5 +1,11 @@
+import { Suspense } from "react";
+import Loading from "../loading";
 import Portal from "../Portal";
 export const metadata = { title: "Claims · SurakshaSetu" };
 export default function Page() {
-  return <Portal page="claims" />;
+  return (
+    <Suspense fallback={<Loading />}>
+      <Portal page="claims" />
+    </Suspense>
+  );
 }

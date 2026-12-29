@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect } from "react";
-import { request, Expired, signInAgain } from "./api";
+import { request, MissingRecord, Expired, notifyExpiry } from "./api";
 
 import type { Member } from "./Portal";
 
@@ -131,7 +131,9 @@ export function useMemberRecords(
       versions.set(id, version);
       try {
         const path =
-          "me/" + endpoints[id][0] + (offset ? "?offset=" + offset : "");
+          id === "payments" && paymentId
+            ? "me/payments/" + encodeURIComponent(paymentId)
+            : "me/" + endpoints[id][0] + (offset ? "?offset=" + offset : "");
         const result = await request(path, "session");
         if (!active || versions.get(id) !== version) return;
         if (id === "pending") {
@@ -151,12 +153,7 @@ export function useMemberRecords(
           pending = result.pending;
         }
         if (id === "payments" && paymentId) {
-          const match = result.payments.find(
-            (p: Payment) => p.id === paymentId,
-          );
-          if (!match && result.next_offset > offset)
-            return fetchRecord(id, result.next_offset);
-          setData({ payments: match ? [match] : [] });
+          setData({ payments: result.payment ? [result.payment] : [] });
           setErrors([]);
           return;
         }
@@ -178,7 +175,12 @@ export function useMemberRecords(
         );
       } catch (e) {
         if (!active || versions.get(id) !== version) return;
-        if (e instanceof Expired) return signInAgain();
+        if (paymentId && e instanceof MissingRecord) {
+          setData({ payments: [] });
+          setErrors([]);
+          return;
+        }
+        if (e instanceof Expired) notifyExpiry();
         setErrors((prev) => (prev.includes(id) ? prev : [...prev, id]));
       } finally {
         if (id === "pending" && versions.get(id) === version) schedule();

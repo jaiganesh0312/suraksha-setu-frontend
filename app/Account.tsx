@@ -4,7 +4,7 @@ import { useMemberRecords } from "./memberRecords";
 import { useSession, SessionStatus } from "./Shell";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { money, resumeAfterLogin } from "./api";
+import { money, stored, resumeAfterLogin } from "./api";
 import Pay from "./Pay";
 import Link from "next/link";
 
@@ -63,9 +63,14 @@ function Plans({ signed, member }: { signed: boolean; member?: string }) {
   const [paid, setPaid] = useState<{ name: string; reference: string }>();
   useEffect(() => {
     if (!review) return;
-    const raw = sessionStorage.getItem("quote");
-    const saved = raw && JSON.parse(raw);
-    if (!saved || saved.plan !== review || Date.now() - saved.time > 1800000) {
+    const saved = stored("quote");
+    if (
+      !saved ||
+      typeof saved.age !== "string" ||
+      !Number.isFinite(saved.time) ||
+      saved.plan !== review ||
+      Date.now() - saved.time > 1800000
+    ) {
       history.replaceState(null, "", "/plans");
       return;
     }
@@ -125,7 +130,20 @@ function Plans({ signed, member }: { signed: boolean; member?: string }) {
         </button>
       </section>
     );
+  function priced(price?: Record<string, number>) {
+    return (
+      !!price &&
+      Number.isFinite(price.annual) &&
+      Number.isFinite(price[billing.id])
+    );
+  }
   if (selected && signed) {
+    if (!priced(selected.prices?.[years]))
+      return (
+        <p role="alert">
+          Pricing unavailable. <button onClick={reloadPricing}>Retry</button>
+        </p>
+      );
     const p = selected;
     const premium = p.prices[years].annual;
     const amount = p.prices[years][billing.id];
@@ -278,7 +296,12 @@ function Plans({ signed, member }: { signed: boolean; member?: string }) {
         <details>
           <summary>Compare eligible plans at age {years}</summary>
           {plans
-            .filter((p) => years >= p.min_age && years <= p.max_age)
+            .filter(
+              (p) =>
+                years >= p.min_age &&
+                years <= p.max_age &&
+                priced(p.prices?.[years]),
+            )
             .map((p) => (
               <p key={p.id}>
                 <strong>{p.name}</strong> ·{" "}
@@ -299,7 +322,15 @@ function Plans({ signed, member }: { signed: boolean; member?: string }) {
       <div className="matrix">
         {plans.map((p) => {
           const eligible = valid && years >= p.min_age && years <= p.max_age;
-          const price = p.prices[eligible ? years : p.min_age];
+          const price = p.prices?.[eligible ? years : p.min_age];
+          if (!priced(price))
+            return (
+              <article key={p.id}>
+                <h3>{p.name}</h3>
+                <p>Pricing unavailable.</p>
+                <button onClick={reloadPricing}>Retry</button>
+              </article>
+            );
           const premium = price.annual;
           const payment = price[billing.id];
           const total = payment * billing.count;

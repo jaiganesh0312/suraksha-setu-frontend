@@ -19,7 +19,13 @@ import Bridge from "./Bridge";
 
 import { useSession, SessionStatus } from "./Shell";
 import { useRouter } from "next/navigation";
-import { Expired, request, resumeAfterLogin } from "./api";
+import {
+  Expired,
+  notifyExpiry,
+  stored,
+  request,
+  resumeAfterLogin,
+} from "./api";
 import { useCatalog } from "./catalog";
 
 import { answerBlocks } from "./answerBlocks";
@@ -289,11 +295,38 @@ export default function Chat() {
   const [turns, setTurns] = useState<Turn[]>([]);
   const dialog = useRef<HTMLDialogElement>(null),
     input = useRef<HTMLTextAreaElement>(null);
-  const session = useRef(0);
   const [save, setSave] = useState(false);
   const [thread, setThread] = useState<string>();
+  const inFlight = useRef<AbortController | null>(null);
+  const follow = useRef(true);
+  useEffect(() => {
+    const track = () => {
+      follow.current =
+        document.documentElement.scrollHeight -
+          window.innerHeight -
+          window.scrollY <
+        120;
+    };
+    window.addEventListener("scroll", track, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", track);
+      if (inFlight.current) {
+        inFlight.current.abort();
+        inFlight.current = null;
+        setTurns((items) =>
+          items.map((t, i) =>
+            i === items.length - 1 && !t.result && !t.error && !t.private
+              ? { message: t.message, error: "Generation stopped." }
+              : t,
+          ),
+        );
+      }
+    };
+  }, []);
   function changeChat(id?: string, history: Turn[] = []) {
-    session.current++;
+    inFlight.current?.abort();
+    inFlight.current = null;
+    follow.current = true;
     setThread(id);
     setSave(Boolean(id));
     setTurns(history);
@@ -310,13 +343,26 @@ export default function Chat() {
     const params = new URLSearchParams(location.search);
     const scope = params.get("plan");
     const frame = requestAnimationFrame(() => {
-      const saved = sessionStorage.getItem("chatDraft");
+      const saved = stored("chatDraft");
       if (scope) {
         select(scope);
         input.current?.focus();
       } else if (saved) {
-        const resume = saved.startsWith("{") ? JSON.parse(saved) : {};
-        if (Date.now() - resume.time < 600000) {
+        const resume = saved;
+        if (
+          typeof resume.message === "string" &&
+          typeof resume.plan === "string" &&
+          Array.isArray(resume.turns) &&
+          resume.turns.every(
+            (t: Turn) =>
+              typeof t?.message === "string" &&
+              (typeof t.error === "string" ||
+                (typeof t.result?.answer === "string" &&
+                  Array.isArray(t.result.citations) &&
+                  Array.isArray(t.result.branches))),
+          ) &&
+          Date.now() - resume.time < 600000
+        ) {
           write(resume.message);
           setTurns(resume.turns);
           select(resume.plan);
@@ -331,14 +377,22 @@ export default function Chat() {
     else dialog.current?.close();
   }, [panel]);
   useEffect(() => {
-    if (turns.length) window.scrollTo(0, document.body.scrollHeight);
+    if (!turns.length || !follow.current) return;
+    const frame = requestAnimationFrame(() => {
+      if (follow.current)
+        window.scrollTo(0, document.documentElement.scrollHeight);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [turns]);
   async function send(message: string) {
     if (!message.trim() || busy || waitingForPlan) return;
     show(null);
     write("");
     const context = questionContext(message, plan, turns, planNames);
-    const id = session.current;
+    if (inFlight.current) return;
+    const controller = new AbortController();
+    inFlight.current = controller;
+    follow.current = true;
     setTurns([...turns, { message }]);
     try {
       const result = await request(
@@ -352,16 +406,23 @@ export default function Chat() {
             : {}),
         },
         (partial) => {
-          if (id === session.current)
+          if (controller === inFlight.current)
             setTurns([...turns, { message, partial }]);
         },
+        controller.signal,
       );
-      if (id === session.current) {
+      if (controller === inFlight.current) {
         if (result.conversation_id) setThread(result.conversation_id);
         setTurns([...turns, { message, result }]);
       }
     } catch (e) {
-      if (id !== session.current) return;
+      if (controller !== inFlight.current) return;
+      if (e instanceof Expired && token) {
+        notifyExpiry();
+        setTurns(turns);
+        write(message);
+        return;
+      }
       if (e instanceof Expired) {
         saveGuestChat(message, plan, token ? [] : turns);
         location.replace("/login");
@@ -369,6 +430,8 @@ export default function Chat() {
         return;
       }
       setTurns([...turns, { message, error: (e as Error).message }]);
+    } finally {
+      if (inFlight.current === controller) inFlight.current = null;
     }
   }
   function login(message: string) {
@@ -408,7 +471,14 @@ export default function Chat() {
           </div>
         ) : (
           <>
-            <div aria-live="polite">
+            <div role="status" className="chat-announcement">
+              {busy
+                ? "Generating reply"
+                : turns.at(-1)?.result
+                  ? "Reply ready"
+                  : ""}
+            </div>
+            <div>
               {turns.map(
                 ({ message, result, error, partial, private: omitted }, i) =>
                   omitted ? (
@@ -458,6 +528,15 @@ export default function Chat() {
             send(draft.trim());
           }}
         >
+          {busy && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => inFlight.current?.abort()}
+            >
+              Stop generating
+            </button>
+          )}
           {token && (
             <label className="chat-save">
               <input

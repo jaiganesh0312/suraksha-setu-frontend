@@ -4,8 +4,7 @@ async function readBody(req: NextRequest, limit: number) {
   const length = req.headers.get("content-length");
   if (length !== null && !/^[0-9]+$/.test(length))
     return new Response(null, { status: 400 });
-  if (Number(length) > limit)
-    return new Response(null, { status: 413 });
+  if (Number(length) > limit) return new Response(null, { status: 413 });
 
   const reader = req.body?.getReader();
   if (!reader) return "";
@@ -70,6 +69,11 @@ async function proxy(
         ));
   if ((claims || claimDownload) && req.nextUrl.search)
     return new Response(null, { status: 422 });
+  const payment =
+    !post &&
+    /^me\/payments\/[A-Za-z0-9_-]{1,128}$/.test(route) &&
+    !allowed.includes(route);
+  if (payment && req.nextUrl.search) return new Response(null, { status: 422 });
   const download =
     !post &&
     /^me\/documents\/(certificate|wording|receipt)\/[a-zA-Z0-9_-]{1,128}$/.test(
@@ -82,6 +86,7 @@ async function proxy(
       route,
     );
   if (
+    !payment &&
     !claims &&
     !claimDownload &&
     !download &&
@@ -92,7 +97,8 @@ async function proxy(
   const check = claims && route.endsWith("/check");
   if (
     post &&
-    ((req.headers.get("content-type") !== "application/json" &&
+    ((req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==
+      "application/json" &&
       !(check && !req.headers.has("content-type"))) ||
       req.headers.get("sec-fetch-site") === "cross-site")
   )
@@ -155,10 +161,12 @@ async function proxy(
       ]),
     },
   ).catch(() => null);
-  if (
-    stream &&
-    response?.headers.get("content-type")?.startsWith("text/event-stream")
-  ) {
+  const mediaType = response?.headers
+    .get("content-type")
+    ?.split(";")[0]
+    .trim()
+    .toLowerCase();
+  if (stream && response?.ok && mediaType === "text/event-stream") {
     const headers = new Headers({
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "private, no-store, no-transform",
@@ -170,11 +178,7 @@ async function proxy(
     }
     return new Response(response.body, { status: response.status, headers });
   }
-  if (
-    download &&
-    response?.ok &&
-    response.headers.get("content-type") === "application/pdf"
-  ) {
+  if (download && response?.ok && mediaType === "application/pdf") {
     return new Response(response.body, {
       headers: {
         "Content-Type": "application/pdf",
@@ -186,7 +190,7 @@ async function proxy(
     });
   }
   if (claimDownload && response?.ok) {
-    const media = response.headers.get("content-type") || "";
+    const media = mediaType || "";
     if (!["application/pdf", "image/png", "image/jpeg"].includes(media))
       return new Response(null, { status: 502 });
     return new Response(response.body, {
@@ -204,7 +208,10 @@ async function proxy(
       },
     });
   }
-  const data = await response?.json().catch(() => null);
+  const data =
+    mediaType === "application/json"
+      ? await response?.json().catch(() => null)
+      : null;
   if (route === "auth/logout") {
     // Local sign-out must still work when upstream token revocation fails.
     const signedOut = NextResponse.json(
@@ -214,13 +221,31 @@ async function proxy(
     signedOut.cookies.delete("setu");
     return signedOut;
   }
-  const access = route === "auth/email/access" && data?.access_token;
+  const access =
+    response?.ok &&
+    route === "auth/email/access" &&
+    typeof data?.access_token === "string" &&
+    data.access_token;
+  if (
+    response?.ok &&
+    (!data ||
+      typeof data !== "object" ||
+      download ||
+      (route === "auth/email/access" && !access))
+  )
+    return NextResponse.json(
+      { detail: "Service unavailable. Please try again." },
+      { status: 502, headers: { "Cache-Control": "private, no-store" } },
+    );
   const result = NextResponse.json(
     access
       ? { ok: true }
       : data || { detail: "Service unavailable. Please try again." },
     {
-      status: response?.status || 503,
+      status:
+        response && response.status >= 300 && response.status < 400
+          ? 502
+          : response?.status || 503,
       headers: { "Cache-Control": "private, no-store" },
     },
   );

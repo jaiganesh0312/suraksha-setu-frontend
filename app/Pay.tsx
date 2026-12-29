@@ -2,7 +2,7 @@
 import { CheckoutContext } from "./Shell";
 import { useContext, useState, useEffect, useRef, useEffectEvent } from "react";
 import Link from "next/link";
-import { Expired, signInAgain, money, request } from "./api";
+import { Expired, notifyExpiry, money, request } from "./api";
 import Loader from "./Loader";
 
 const live = process.env.NEXT_PUBLIC_RAZORPAY_LIVE_ENABLED === "true";
@@ -29,7 +29,11 @@ type Options = Omit<Order, "receipt"> & {
 };
 declare global {
   interface Window {
-    Razorpay?: new (options: Options) => { open: () => void };
+    Razorpay?: new (options: Options) => {
+      open: () => void;
+      close: () => void;
+      on: (event: "payment.failed", handle: () => void) => void;
+    };
   }
 }
 
@@ -95,18 +99,25 @@ export default function Pay({
   const phase = step === "ready" && payment ? "verifying" : step;
   const [error, setError] = useState("");
 
+  const activeCheckout = useRef<{ close: () => void } | null>(null);
   const generation = useRef(0);
-  const resolved = useEffectEvent((paid: boolean, reference: string) => {
-    if (paid) {
-      update(key);
-      onPaid?.(reference);
-    } else onPending?.();
-  });
+  const resolved = useEffectEvent(
+    (paid: boolean, reference: string, review = false) => {
+      if (review) update(key);
+      if (paid) {
+        update(key);
+        onPaid?.(reference);
+      } else onPending?.();
+    },
+  );
   // React Activity stops effects on hidden routes. Resume verification from
   // the retained proof and invalidate any unfinished checkout preparation.
   useEffect(
     () => () => {
       generation.current++;
+      activeCheckout.current?.close();
+      activeCheckout.current = null;
+      setPhase((current) => (current === "opening" ? "ready" : current));
     },
     [],
   );
@@ -120,7 +131,7 @@ export default function Pay({
         if (cancelled) return;
         if (result.review) {
           setPhase("review");
-          resolved(false, payment!.receipt);
+          resolved(false, payment!.receipt, true);
           return;
         }
         if (!result.paid && attempt < 4) {
@@ -131,7 +142,7 @@ export default function Pay({
         resolved(result.paid, payment!.receipt);
       } catch (e) {
         if (cancelled) return;
-        if (e instanceof Expired) return signInAgain();
+        if (e instanceof Expired) notifyExpiry();
         setPhase("unconfirmed");
         resolved(false, payment!.receipt);
       }
@@ -143,23 +154,26 @@ export default function Pay({
     };
   }, [phase, payment]);
   async function open() {
-    const attempt = generation.current;
+    const attempt = ++generation.current;
     setPhase("opening");
     setError("");
     try {
       await loadCheckout();
-      if (attempt !== generation.current) return setPhase("ready");
+      if (attempt !== generation.current) return;
       const { receipt, ...options }: Order = await request(
         "me/checkout",
         "session",
         order,
       );
-      if (attempt !== generation.current) return setPhase("ready");
+      if (attempt !== generation.current) return;
       if (!options.key.startsWith(live ? "rzp_live_" : "rzp_test_"))
         throw new Error(
           "The checkout mode does not match this site. No payment was taken.",
         );
-      if (options.amount !== amount * 100 || options.currency !== "INR")
+      if (
+        options.amount !== Math.round(amount * 100) ||
+        options.currency !== "INR"
+      )
         throw new Error("Payment details changed. Refresh before continuing.");
       if (!window.Razorpay) throw new Error("Checkout unavailable.");
       const checkout = new window.Razorpay({
@@ -174,6 +188,12 @@ export default function Pay({
           razorpay_order_id,
           razorpay_signature,
         }) => {
+          if (
+            attempt !== generation.current ||
+            activeCheckout.current !== checkout
+          )
+            return;
+          activeCheckout.current = null;
           update(key, {
             receipt,
             razorpay_payment_id,
@@ -184,14 +204,29 @@ export default function Pay({
         },
         modal: {
           ondismiss: () => {
+            if (attempt !== generation.current) return;
+            activeCheckout.current = null;
             setPhase((current) => (current === "opening" ? "ready" : current));
           },
         },
       });
+      activeCheckout.current = checkout;
+      checkout.on("payment.failed", () => {
+        if (
+          attempt !== generation.current ||
+          activeCheckout.current !== checkout
+        )
+          return;
+        activeCheckout.current = null;
+        checkout.close();
+        setPhase("ready");
+        setError("Payment failed. Check payment history before trying again.");
+        onRefresh();
+      });
       checkout.open();
     } catch (e) {
-      if (attempt !== generation.current) return setPhase("ready");
-      if (e instanceof Expired) return signInAgain();
+      if (attempt !== generation.current) return;
+      if (e instanceof Expired) notifyExpiry();
       setPhase("ready");
       setError((e as Error).message);
     }
@@ -224,12 +259,29 @@ export default function Pay({
           </button>
         </>
       ) : phase === "opening" || phase === "verifying" ? (
-        <Loader
-          compact
-          label={
-            phase === "opening" ? "Opening checkout…" : "Confirming payment…"
-          }
-        />
+        <>
+          <Loader
+            compact
+            label={
+              phase === "opening" ? "Opening checkout…" : "Confirming payment…"
+            }
+          />
+          {phase === "opening" && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                generation.current++;
+                activeCheckout.current?.close();
+                activeCheckout.current = null;
+                setPhase("ready");
+                onRefresh();
+              }}
+            >
+              Cancel checkout
+            </button>
+          )}
+        </>
       ) : phase === "review" ? (
         <>
           <p>Payment received and sent for review. Do not pay again.</p>

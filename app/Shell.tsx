@@ -144,6 +144,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     setProofs((prev) => ({ ...prev, [key]: value }));
   }
   const [profile, setProfile] = useState<Member | null>();
+  const [locked, lock] = useState(false);
   const identity = useRef<string | null | undefined>(undefined);
   const [failure, fail] = useState("");
   const check = useRef<() => void>(() => {});
@@ -154,10 +155,15 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       if (!active) return;
       const current = data?.member.email ?? data?.member.phone ?? null;
       if (identity.current !== undefined && identity.current !== current) {
+        if (!data) {
+          lock(true);
+          return;
+        }
         location.reload();
         return;
       }
       identity.current = current;
+      lock(false);
       setProfile(data);
       fail("");
     }
@@ -178,7 +184,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         });
     }
     check.current = refresh;
-    if (identity.current === undefined || path === "/support") refresh();
+    refresh();
     // Do not keep idle sessions alive with background profile polling.
     let interacted = false;
     const activity = () => {
@@ -190,72 +196,102 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       if (interacted) refresh();
       interacted = false;
     }, 120000);
+    const expired = () => {
+      if (identity.current) lock(true);
+    };
+    window.addEventListener("session-expired", expired);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       active = false;
       clearInterval(timer);
       window.removeEventListener("pointerdown", activity);
       window.removeEventListener("keydown", activity);
+      window.removeEventListener("session-expired", expired);
       document.removeEventListener("visibilitychange", refresh);
     };
+  }, []);
+  useEffect(() => {
+    if (path === "/support") check.current();
   }, [path]);
   return (
-    <div className="app">
-      <header>
-        <Link href="/" className="brand">
-          <Brand />
-        </Link>
-        <nav>
-          {[
-            ["home", "Home"],
-            ["plans", "Plans"],
-            ["chat", "Ask Setu"],
-            ["dashboard", "Dashboard"],
-          ].map(([id, title]) => (
-            <Link
-              key={id}
-              aria-current={activePage === id ? "page" : undefined}
-              href={id === "home" ? "/" : "/" + id}
-            >
-              {title}
-            </Link>
-          ))}
-        </nav>
-        <div className="actions">
-          {profile ? (
-            <AccountMenu member={profile.member} />
-          ) : profile === undefined && failure ? (
-            <button onClick={retry}>Retry session</button>
-          ) : profile === undefined ? (
-            <span
-              className="account-loading"
-              aria-label="Checking session"
-              role="status"
-            />
-          ) : (
-            <>
-              <Link href="/login">Sign in</Link>
-              <Link className="primary" href="/register">
-                Register
+    <>
+      {locked && (
+        <main className="workspace" role="alert">
+          <h2>Your session expired</h2>
+          <p>
+            Sign in with the same account in a new tab, then return here to
+            continue your draft.
+          </p>
+          <a className="primary" href="/login" target="_blank" rel="noopener">
+            Sign in
+          </a>{" "}
+          <button className="link" onClick={retry}>
+            Check session
+          </button>
+        </main>
+      )}
+      <div
+        className="app"
+        hidden={locked}
+        inert={locked}
+        style={locked ? { display: "none" } : undefined}
+      >
+        <header>
+          <Link href="/" className="brand">
+            <Brand />
+          </Link>
+          <nav>
+            {[
+              ["home", "Home"],
+              ["plans", "Plans"],
+              ["chat", "Ask Setu"],
+              ["dashboard", "Dashboard"],
+            ].map(([id, title]) => (
+              <Link
+                key={id}
+                aria-current={activePage === id ? "page" : undefined}
+                href={id === "home" ? "/" : "/" + id}
+              >
+                {title}
               </Link>
-            </>
-          )}
-        </div>
-      </header>
-      <Session.Provider value={{ profile, failure, retry }}>
-        <CheckoutContext.Provider value={{ proofs, update }}>
-          {children}
-        </CheckoutContext.Provider>
-      </Session.Provider>
-      <footer>
-        <span>
-          <Brand /> ·{" "}
-          {process.env.NEXT_PUBLIC_RAZORPAY_LIVE_ENABLED === "true"
-            ? "Live payments"
-            : "Demo environment"}
-        </span>
-        <Link href="/support">Support</Link>
-      </footer>
-    </div>
+            ))}
+          </nav>
+          <div className="actions">
+            {profile ? (
+              <AccountMenu member={profile.member} />
+            ) : profile === undefined && failure ? (
+              <button onClick={retry}>Retry session</button>
+            ) : profile === undefined ? (
+              <span
+                className="account-loading"
+                aria-label="Checking session"
+                role="status"
+              />
+            ) : (
+              <>
+                <Link href="/login">Sign in</Link>
+                <Link className="primary" href="/register">
+                  Register
+                </Link>
+              </>
+            )}
+          </div>
+        </header>
+        <Session.Provider value={{ profile, failure, retry }}>
+          <CheckoutContext.Provider value={{ proofs, update }}>
+            {children}
+          </CheckoutContext.Provider>
+        </Session.Provider>
+        <footer>
+          <span>
+            <Brand /> ·{" "}
+            {process.env.NEXT_PUBLIC_RAZORPAY_LIVE_ENABLED === "true"
+              ? "Live payments"
+              : "Demo environment"}
+          </span>
+          <Link href="/support">Support</Link>
+        </footer>
+      </div>
+    </>
   );
 }

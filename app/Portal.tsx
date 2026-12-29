@@ -20,7 +20,14 @@ import {
 } from "lucide-react";
 import Loader from "./Loader";
 
-import { request, money, Expired, signInAgain } from "./api";
+import {
+  request,
+  stored,
+  money,
+  Expired,
+  notifyExpiry,
+  signInAgain,
+} from "./api";
 
 type Ticket = {
   id: string;
@@ -142,10 +149,13 @@ export default function Portal({
   const [submitted, setSubmitted] = useState<Ticket>();
   useEffect(() => {
     if (page !== "support") return;
-    const saved = sessionStorage.getItem("supportRecord");
-    if (!saved) return;
+    const context = stored("supportRecord");
+    if (
+      typeof context?.topic !== "string" ||
+      typeof context.reference !== "string"
+    )
+      return;
     const frame = requestAnimationFrame(() => {
-      const context = JSON.parse(saved);
       setTopic(context.topic);
       setRecord(context.reference);
       sessionStorage.removeItem("supportRecord");
@@ -436,11 +446,15 @@ export default function Portal({
             })}
           </>
         )}
-        {["claims", "installments", "payments"].includes(page) &&
-          !errors.length &&
-          !Object.keys(data).some(
-            (key) => key !== "pending" && key !== "policies",
-          ) && <Loader label="Loading records…" />}
+        {((page === "claims" && !claims && !errors.includes("claims")) ||
+          (page === "installments" &&
+            !summaries &&
+            !errors.includes("installments")) ||
+          (page === "payments" &&
+            !payments &&
+            !errors.includes("payments"))) && (
+          <Loader label="Loading records…" />
+        )}
         {page === "claims" && claims && (
           <ClaimDesk
             claims={claims}
@@ -754,13 +768,7 @@ export default function Portal({
                   setSubmitted(r.ticket);
                   describe("");
                 } catch (e) {
-                  if (e instanceof Expired) {
-                    sessionStorage.setItem(
-                      "supportRecord",
-                      JSON.stringify({ topic, reference: record }),
-                    );
-                    signInAgain();
-                  }
+                  if (e instanceof Expired) notifyExpiry();
                   setError((e as Error).message);
                 } finally {
                   setBusy(false);

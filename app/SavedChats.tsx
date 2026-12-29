@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { History, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { request } from "./api";
+import { request, Expired, notifyExpiry } from "./api";
 import type { Turn } from "./Chat";
 
 type Thread = { id: string; title: string; updated_at: string };
@@ -60,6 +60,10 @@ export default function SavedChats({
         removed(id!);
       }
     } catch (e) {
+      if (revision.current === runId && e instanceof Expired) {
+        dialog.current?.close();
+        return notifyExpiry();
+      }
       if (revision.current === runId) setError((e as Error).message);
     } finally {
       if (revision.current === runId) setLoading(false);

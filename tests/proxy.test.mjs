@@ -79,7 +79,7 @@ test("document downloads preserve the authenticated PDF stream and prevent cachi
     assert.equal(init.headers.Authorization, "Bearer test-token");
     assert.equal(init.cache, "no-store");
     return new Response("%PDF-1.7", {
-      headers: { "content-type": "application/pdf" },
+      headers: { "content-type": "application/pdf; charset=binary" },
     });
   });
   for (const kind of ["receipt", "certificate", "wording"]) {
@@ -117,7 +117,9 @@ test("claim proxy streams private files and rejects invalid scopes", async (t) =
   const file = "b".repeat(32);
   const mocked = t.mock.method(globalThis, "fetch", async (url, init) => {
     assert.equal(init.headers.Authorization, "Bearer synthetic");
-    return new Response("binary", { headers: { "content-type": "image/png" } });
+    return new Response("binary", {
+      headers: { "content-type": "image/png; charset=binary" },
+    });
   });
   async function get(path) {
     return GET(
@@ -145,7 +147,9 @@ test("claim proxy streams private files and rejects invalid scopes", async (t) =
 });
 
 test("POST limits count streamed bytes and accept empty reviewer checks", async (t) => {
-  const upstream = t.mock.method(global, "fetch", async () => Response.json({ ok: true }));
+  const upstream = t.mock.method(global, "fetch", async () =>
+    Response.json({ ok: true }),
+  );
   const path = "me/cases/CLM-" + "a".repeat(32) + "/check";
   assert.equal((await post(path, { "content-length": "invalid" })).status, 400);
   const req = new NextRequest("http://internal/api/chat", {
@@ -153,9 +157,52 @@ test("POST limits count streamed bytes and accept empty reviewer checks", async 
     headers: { "content-type": "application/json" },
     body: "₹".repeat(350000),
   });
-  assert.equal((await POST(req, { params: Promise.resolve({ path: ["chat"] }) })).status, 413);
+  assert.equal(
+    (await POST(req, { params: Promise.resolve({ path: ["chat"] }) })).status,
+    413,
+  );
   assert.equal(upstream.mock.callCount(), 0);
-  const check = new NextRequest("http://internal/api/" + path, { method: "POST" });
-  assert.equal((await POST(check, { params: Promise.resolve({ path: path.split("/") }) })).status, 200);
+  const check = new NextRequest("http://internal/api/" + path, {
+    method: "POST",
+  });
+  assert.equal(
+    (await POST(check, { params: Promise.resolve({ path: path.split("/") }) }))
+      .status,
+    200,
+  );
   assert.equal(upstream.mock.callCount(), 1);
+});
+
+test("malformed successful upstream responses become gateway failures", async (t) => {
+  const fetch = t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response("<html>unavailable</html>"),
+  );
+  assert.equal((await post("chat")).status, 502);
+  fetch.mock.mockImplementation(
+    async () =>
+      new Response("{", {
+        headers: { "Content-Type": "application/json; charset=utf-8" },
+      }),
+  );
+  assert.equal((await post("chat")).status, 502);
+});
+test("payment detail is a single authenticated read with no owner parameter", async (t) => {
+  const path = ["me", "payments", "pay_demo"];
+  const get = (q) =>
+    GET(
+      new NextRequest("http://internal/api/" + path.join("/") + q, {
+        headers: { cookie: "setu=fixture" },
+      }),
+      { params: Promise.resolve({ path }) },
+    );
+  const fetch = t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.match(url, /me\/payments\/pay_demo$/);
+    assert.equal(init.headers.Authorization, "Bearer fixture");
+    return Response.json({ payment: { id: "pay_demo" } });
+  });
+  assert.equal((await get("?customer_id=other")).status, 422);
+  assert.equal((await get("")).status, 200);
+  assert.equal(fetch.mock.callCount(), 1);
 });
